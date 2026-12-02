@@ -26,11 +26,27 @@ struct EditorView: View {
     @State private var pcOnline: Bool?
     @State private var savedNote: String?
     @State private var jobProgress: JobProgress = .uploading
+    @State private var titleTaps: [Date] = []
+    @State private var showGalleryLock = false
+
+    /// 5 taps on the title within 3 seconds opens the hidden gallery password box.
+    private func titleTapped() {
+        let now = Date()
+        titleTaps = titleTaps.filter { now.timeIntervalSince($0) < 3 } + [now]
+        if titleTaps.count >= 5 {
+            titleTaps = []
+            showGalleryLock = true
+        }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    Text("Local Edit")
+                        .font(.largeTitle.bold())
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: titleTapped)
                     statusBar
                     imageArea
                     pickers
@@ -61,7 +77,8 @@ struct EditorView: View {
                 }
                 .padding()
             }
-            .navigationTitle("Local Edit")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showGalleryLock) { GalleryLockView(client: client) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

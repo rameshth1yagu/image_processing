@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 
 enum GatewayError: LocalizedError {
-    case notLocal, blocked(String), notPaired, busy, certificateMismatch, unreachable(String), server(String), badImage
+    case notLocal, blocked(String), notPaired, busy, certificateMismatch, unreachable(String), server(String), badImage, galleryLocked
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +15,7 @@ enum GatewayError: LocalizedError {
         case .unreachable(let why): return "Can't reach the PC (\(why)). Is ./run.sh running, and are you on the same Wi-Fi?"
         case .server(let msg): return msg
         case .badImage: return "Couldn't read the image."
+        case .galleryLocked: return "The gallery locked again."
         }
     }
 }
@@ -23,6 +24,12 @@ enum Quality: String, CaseIterable, Identifiable {
     case fast, best
     var id: String { rawValue }
     var label: String { self == .fast ? "Fast (~20 s)" : "Best (~4 min)" }
+}
+
+struct GalleryItem: Identifiable, Hashable {
+    let name: String
+    let created: Date
+    var id: String { name }
 }
 
 struct EditResult {
@@ -160,6 +167,57 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
                 try await Task.sleep(for: .seconds(3))
             }
         }
+    }
+
+    // MARK: hidden gallery
+
+    enum UnlockResult { case unlocked(key: String), wrongPassword, lockedOut(seconds: Int) }
+
+    /// The password is checked on the PC, never in the app.
+    func unlockGallery(password: String) async throws -> UnlockResult {
+        var r = try request("/api/gallery/unlock")
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["password": password])
+        let (data, resp) = try await send(r)
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if (resp as? HTTPURLResponse)?.statusCode == 403 {
+            let wait = obj["retry_after"] as? Int ?? 0
+            return wait > 0 ? .lockedOut(seconds: wait) : .wrongPassword
+        }
+        try check(resp, data)
+        guard let key = obj["key"] as? String else { throw GatewayError.server("Unexpected reply from the PC.") }
+        return .unlocked(key: key)
+    }
+
+    func galleryList(key: String) async throws -> [GalleryItem] {
+        var r = try request("/api/gallery")
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        try checkGallery(resp, data)
+        let obj = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let list = obj["images"] as? [[String: Any]] ?? []
+        return list.compactMap { d in
+            guard let name = d["name"] as? String else { return nil }
+            let created = Date(timeIntervalSince1970: d["created"] as? Double ?? Double(d["created"] as? Int ?? 0))
+            return GalleryItem(name: name, created: created)
+        }
+    }
+
+    func galleryImage(_ item: GalleryItem, key: String, thumbnail: Bool) async throws -> UIImage {
+        let safe = item.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_", "."])) ?? ""
+        var r = try request("/api/gallery/\(safe)" + (thumbnail ? "/thumb" : ""))
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        try checkGallery(resp, data)
+        guard let img = UIImage(data: data) else { throw GatewayError.badImage }
+        return img
+    }
+
+    /// 403 on a gallery call means the unlock expired.
+    private func checkGallery(_ resp: URLResponse, _ data: Data) throws {
+        if (resp as? HTTPURLResponse)?.statusCode == 403 { throw GatewayError.galleryLocked }
+        try check(resp, data)
     }
 
     // MARK: plumbing
