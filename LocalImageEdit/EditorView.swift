@@ -78,7 +78,16 @@ struct EditorView: View {
                 .padding()
             }
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showGalleryLock) { GalleryLockView(client: client) }
+            .sheet(isPresented: $showGalleryLock) {
+                GalleryLockView(client: client) { image in
+                    // A photo picked in the hidden album becomes the image to edit.
+                    source = image
+                    result = nil
+                    error = nil
+                    savedNote = nil
+                    showGalleryLock = false
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

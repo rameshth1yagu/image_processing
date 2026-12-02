@@ -231,6 +231,17 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         return img
     }
 
+    /// Permanently deletes one edited photo from the PC.
+    func deleteGalleryImage(_ item: GalleryItem, key: String) async throws {
+        let safe = item.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_", "."])) ?? ""
+        var r = try request("/api/gallery/\(safe)")
+        r.httpMethod = "DELETE"
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        if (resp as? HTTPURLResponse)?.statusCode == 404 { return }  // already gone
+        try checkGallery(resp, data)
+    }
+
     /// 403 on a gallery call means the unlock expired.
     private func checkGallery(_ resp: URLResponse, _ data: Data) throws {
         if (resp as? HTTPURLResponse)?.statusCode == 403 { throw GatewayError.galleryLocked }

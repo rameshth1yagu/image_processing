@@ -7,6 +7,8 @@ import UIKit
 /// stored on the PC appears.
 struct GalleryLockView: View {
     let client: GatewayClient
+    /// Called with a gallery photo the user chose to edit; the editor loads it.
+    let onEdit: (UIImage) -> Void
     @State private var password = ""
     @State private var key: String?
     @State private var checking = false
@@ -14,7 +16,7 @@ struct GalleryLockView: View {
 
     var body: some View {
         if let key {
-            GalleryView(client: client, key: key) { self.key = nil }
+            GalleryView(client: client, key: key, onEdit: onEdit) { self.key = nil }
         } else {
             VStack {
                 Spacer()
@@ -60,6 +62,7 @@ struct GalleryLockView: View {
 struct GalleryView: View {
     let client: GatewayClient
     let key: String
+    let onEdit: (UIImage) -> Void
     let onLocked: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -67,6 +70,10 @@ struct GalleryView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var selected: GalleryItem?
+    @State private var selecting = false
+    @State private var picked: Set<String> = []
+    @State private var confirmDelete = false
+    @State private var deleting = false
 
     private let columns = [GridItem(.adaptive(minimum: 105), spacing: 4)]
 
@@ -82,24 +89,71 @@ struct GalleryView: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 4) {
                         ForEach(items) { item in
-                            Button { selected = item } label: {
+                            Button { tapped(item) } label: {
                                 GalleryThumb(client: client, key: key, item: item, onLocked: onLocked)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        if selecting {
+                                            Image(systemName: picked.contains(item.name) ? "checkmark.circle.fill" : "circle")
+                                                .font(.title3)
+                                                .foregroundStyle(.white, picked.contains(item.name) ? Color.accentColor : .black.opacity(0.3))
+                                                .padding(6)
+                                        }
+                                    }
+                                    .opacity(selecting && !picked.contains(item.name) ? 0.75 : 1)
                             }
                         }
                     }
                     .padding(4)
                 }
             }
-            .navigationTitle("Edited on PC (\(items.count))")
+            .navigationTitle(selecting ? "\(picked.count) selected" : "Edited on PC (\(items.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) {
+                    if !items.isEmpty {
+                        Button(selecting ? "Cancel" : "Select") {
+                            selecting.toggle()
+                            picked = []
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !selecting { Button("Done") { dismiss() } }
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    if selecting {
+                        Button(role: .destructive) { confirmDelete = true } label: {
+                            Label("Delete \(picked.count)", systemImage: "trash")
+                        }
+                        .disabled(picked.isEmpty || deleting)
+                    }
+                }
+            }
+            .confirmationDialog("Delete \(picked.count) photo\(picked.count == 1 ? "" : "s") from the PC?",
+                                isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete permanently", role: .destructive) { Task { await deletePicked() } }
+            } message: {
+                Text("This can't be undone.")
             }
             .refreshable { await load() }
             .task { await load() }
             .sheet(item: $selected) { item in
-                GalleryDetail(client: client, key: key, item: item, onLocked: onLocked)
+                GalleryDetail(client: client, key: key, item: item, onLocked: onLocked,
+                              onEdit: { image in
+                                  selected = nil
+                                  onEdit(image)
+                                  dismiss()
+                              },
+                              onDeleted: { items.removeAll { $0.name == item.name } })
             }
+        }
+    }
+
+    private func tapped(_ item: GalleryItem) {
+        if selecting {
+            if picked.contains(item.name) { picked.remove(item.name) } else { picked.insert(item.name) }
+        } else {
+            selected = item
         }
     }
 
@@ -113,6 +167,25 @@ struct GalleryView: View {
             self.error = error.localizedDescription
         }
         loading = false
+    }
+
+    private func deletePicked() async {
+        deleting = true
+        defer { deleting = false }
+        for item in items where picked.contains(item.name) {
+            do {
+                try await client.deleteGalleryImage(item, key: key)
+                items.removeAll { $0.name == item.name }
+                picked.remove(item.name)
+            } catch GatewayError.galleryLocked {
+                onLocked()
+                return
+            } catch {
+                self.error = error.localizedDescription
+                return
+            }
+        }
+        selecting = false
     }
 }
 
@@ -149,9 +222,12 @@ private struct GalleryDetail: View {
     let key: String
     let item: GalleryItem
     let onLocked: () -> Void
+    let onEdit: (UIImage) -> Void
+    let onDeleted: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var note: String?
+    @State private var confirmDelete = false
 
     var body: some View {
         NavigationStack {
@@ -169,14 +245,33 @@ private struct GalleryDetail: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save to Photos") {
+                    Button {
+                        if let image { onEdit(image) }
+                    } label: {
+                        Label("Edit", systemImage: "wand.and.stars")
+                    }
+                    .disabled(image == nil)
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button {
                         if let image {
                             UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
                             note = "Saved. If iCloud Photos is on, Apple will sync it like any other photo."
                         }
+                    } label: {
+                        Label("Save to Photos", systemImage: "square.and.arrow.down")
                     }
                     .disabled(image == nil)
+                    Spacer()
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
                 }
+            }
+            .confirmationDialog("Delete this photo from the PC?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete permanently", role: .destructive) { Task { await delete() } }
+            } message: {
+                Text("This can't be undone.")
             }
             .task {
                 do {
@@ -188,6 +283,19 @@ private struct GalleryDetail: View {
                     note = error.localizedDescription
                 }
             }
+        }
+    }
+
+    private func delete() async {
+        do {
+            try await client.deleteGalleryImage(item, key: key)
+            onDeleted()
+            dismiss()
+        } catch GatewayError.galleryLocked {
+            dismiss()
+            onLocked()
+        } catch {
+            note = error.localizedDescription
         }
     }
 }
