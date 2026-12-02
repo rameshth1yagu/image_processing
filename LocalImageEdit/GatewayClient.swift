@@ -90,6 +90,23 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     // MARK: API
 
+    /// Exchanges a one-time pairing code for this phone's own device token.
+    /// The PC deletes the code on first use, so a scanned QR can't be reused.
+    static func pair(with invite: PairingInvite, deviceName: String) async throws -> Pairing {
+        let bootstrap = GatewayClient(pairing: Pairing(host: invite.host, port: invite.port,
+                                                       token: "", fingerprint: invite.fingerprint))
+        var r = URLRequest(url: try bootstrap.url("/api/pair"))
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["code": invite.code, "name": deviceName])
+        let (data, resp) = try await bootstrap.send(r)
+        try bootstrap.check(resp, data)
+        guard let token = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["token"] as? String,
+              token.count >= 20
+        else { throw GatewayError.server("Unexpected reply from the PC.") }
+        return Pairing(host: invite.host, port: invite.port, token: token, fingerprint: invite.fingerprint)
+    }
+
     func health() async throws -> Bool {
         let (data, resp) = try await send(try request("/api/health"))
         try check(resp, data)

@@ -1,15 +1,25 @@
 import Foundation
 import Security
 
-/// Connection details for the PC, from the QR code printed by phone_gateway.py:
-/// localedit://pair?h=<LAN IP>&p=<port>&t=<token>&f=<sha256 of TLS cert>
+/// Saved connection to the PC. `token` is this phone's own device token,
+/// issued by the PC in exchange for a one-time pairing code.
 struct Pairing: Equatable {
     let host: String
     let port: Int
     let token: String
     let fingerprint: String  // lowercase hex SHA-256 of the server certificate (DER)
+}
 
-    static func parse(_ text: String) -> Pairing? {
+/// What the QR code printed by pair.sh contains:
+/// localedit://pair?h=<LAN IP>&p=<port>&c=<one-time code>&f=<sha256 of TLS cert>
+/// The code works for one scan only, within 10 minutes.
+struct PairingInvite: Equatable {
+    let host: String
+    let port: Int
+    let code: String
+    let fingerprint: String
+
+    static func parse(_ text: String) -> PairingInvite? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let comps = URLComponents(string: trimmed),
               comps.scheme == "localedit", comps.host == "pair" else { return nil }
@@ -17,10 +27,10 @@ struct Pairing: Equatable {
         for item in comps.queryItems ?? [] { q[item.name] = item.value }
         guard let host = q["h"], LocalNetwork.isPrivateIPv4(host),
               let port = q["p"].flatMap(Int.init), (1...65535).contains(port),
-              let token = q["t"], token.count >= 20,
+              let code = q["c"], code.count >= 20,
               let fp = q["f"]?.lowercased(), fp.count == 64, fp.allSatisfy(\.isHexDigit)
         else { return nil }
-        return Pairing(host: host, port: port, token: token, fingerprint: fp)
+        return PairingInvite(host: host, port: port, code: code, fingerprint: fp)
     }
 }
 

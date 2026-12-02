@@ -15,7 +15,7 @@ struct PairingView: View {
             Form {
                 Section {
                     Text("Pair this iPhone with the image editor on your PC. Edits happen only on the PC, over your Wi-Fi.")
-                    Text("On the PC, run **./run.sh**. A pairing QR code is shown in the terminal and saved as gateway/pairing_qr.png.")
+                    Text("On the PC, run **/opt/localedit/pair.sh** to show a pairing QR code. Each code works for one scan only, within 10 minutes.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if let why = network.blockReason {
@@ -52,18 +52,19 @@ struct PairingView: View {
     }
 
     private func attempt(_ text: String) {
-        guard let p = Pairing.parse(text) else {
-            status = "That isn't a valid pairing code from your PC."
+        guard let invite = PairingInvite.parse(text) else {
+            status = "That isn't a pairing code from your PC. Run pair.sh on the PC to make a new one."
             return
         }
         if let why = network.blockReason { status = why; return }
         working = true
         status = nil
+        link = ""
         Task {
             defer { working = false }
             do {
-                _ = try await GatewayClient(pairing: p).health()
-                onPaired(p)
+                let pairing = try await GatewayClient.pair(with: invite, deviceName: UIDevice.current.name)
+                onPaired(pairing)
             } catch {
                 status = error.localizedDescription
             }
