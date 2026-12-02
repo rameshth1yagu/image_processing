@@ -25,6 +25,7 @@ struct EditorView: View {
     @State private var error: String?
     @State private var pcOnline: Bool?
     @State private var savedNote: String?
+    @State private var jobProgress: JobProgress = .uploading
 
     var body: some View {
         NavigationStack {
@@ -43,7 +44,7 @@ struct EditorView: View {
                     Button(action: runEdit) {
                         HStack {
                             if working { ProgressView().tint(.white) }
-                            Text(working ? "Editing on PC…" : "Edit image").bold()
+                            Text(working ? progressText : "Edit image").bold()
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 6)
                     }
@@ -51,7 +52,7 @@ struct EditorView: View {
                     .disabled(!canEdit)
                     if working {
                         TimelineView(.periodic(from: startedAt, by: 1)) { ctx in
-                            Text("\(Int(ctx.date.timeIntervalSince(startedAt))) s")
+                            Text("\(Int(ctx.date.timeIntervalSince(startedAt))) s · you can lock the phone or switch apps; the edit keeps running on the PC")
                                 .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
@@ -195,14 +196,52 @@ struct EditorView: View {
         error = nil
         savedNote = nil
         startedAt = Date()
+        jobProgress = .uploading
+        // Ask iOS for extra time so the upload can finish if the app goes to the background.
+        let bg = BackgroundTask()
+        bg.begin("upload-edit")
         Task {
-            defer { working = false }
+            defer {
+                working = false
+                bg.end()
+            }
             do {
-                result = try await client.edit(image: main, refs: refData, prompt: text, quality: quality)
+                result = try await client.edit(image: main, refs: refData, prompt: text, quality: quality) { p in
+                    jobProgress = p
+                }
                 pcOnline = true
             } catch {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    private var progressText: String {
+        switch jobProgress {
+        case .uploading: return "Sending to PC…"
+        case .queued(let ahead): return ahead > 0 ? "Waiting (\(ahead) ahead)…" : "Starting…"
+        case .running: return "Editing on PC…"
+        case .reconnecting: return "Reconnecting…"
+        case .downloading: return "Downloading result…"
+        }
+    }
+}
+
+/// Wraps UIApplication background time so the expiry handler and the normal
+/// completion path can't both end (or leak) the same task.
+@MainActor
+final class BackgroundTask {
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    func begin(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

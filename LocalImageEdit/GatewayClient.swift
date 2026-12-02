@@ -3,15 +3,16 @@ import Foundation
 import UIKit
 
 enum GatewayError: LocalizedError {
-    case notLocal, blocked(String), notPaired, busy, certificateMismatch, server(String), badImage
+    case notLocal, blocked(String), notPaired, busy, certificateMismatch, unreachable(String), server(String), badImage
 
     var errorDescription: String? {
         switch self {
         case .notLocal: return "The PC address is not a local-network address."
         case .blocked(let why): return why
         case .notPaired: return "Pairing is no longer valid. Scan the QR code on the PC again."
-        case .busy: return "The PC is busy with another edit. Try again shortly."
+        case .busy: return "The PC is busy with other edits. Try again shortly."
         case .certificateMismatch: return "The PC's security certificate doesn't match the pairing. Re-pair to continue."
+        case .unreachable(let why): return "Can't reach the PC (\(why)). Is ./run.sh running, and are you on the same Wi-Fi?"
         case .server(let msg): return msg
         case .badImage: return "Couldn't read the image."
         }
@@ -21,7 +22,7 @@ enum GatewayError: LocalizedError {
 enum Quality: String, CaseIterable, Identifiable {
     case fast, best
     var id: String { rawValue }
-    var label: String { self == .fast ? "Fast (~15 s)" : "Best (~2 min)" }
+    var label: String { self == .fast ? "Fast (~20 s)" : "Best (~4 min)" }
 }
 
 struct EditResult {
@@ -30,11 +31,25 @@ struct EditResult {
     let seconds: String
 }
 
+/// Progress reported while a job runs on the PC.
+enum JobProgress: Equatable {
+    case uploading
+    case queued(ahead: Int)
+    case running(elapsed: Double)
+    case reconnecting
+    case downloading
+}
+
 /// Talks only to the paired PC: https://<private IPv4>:<port>, certificate pinned,
 /// no cellular, no caches, no cookies.
+///
+/// Edits run as jobs: submit, poll, download. No single connection has to stay
+/// open for the whole edit, so locking the phone, switching apps or a Wi-Fi
+/// blip doesn't lose the result. Polling resumes when the app comes back.
 final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
     let pairing: Pairing
     private var session: URLSession!
+    private var pinFailed = false
 
     init(pairing: Pairing) {
         self.pairing = pairing
@@ -47,8 +62,8 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
-        c.timeoutIntervalForRequest = 900
-        c.timeoutIntervalForResource = 900
+        c.timeoutIntervalForRequest = 60
+        c.timeoutIntervalForResource = 300
         session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }
 
@@ -75,9 +90,46 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         return obj?["ok"] as? Bool ?? false
     }
 
-    func edit(image: Data, refs: [Data], prompt: String, quality: Quality) async throws -> EditResult {
+    func edit(image: Data, refs: [Data], prompt: String, quality: Quality,
+              progress: @escaping @MainActor (JobProgress) -> Void) async throws -> EditResult {
+        await progress(.uploading)
+        let jobID = try await submit(image: image, refs: refs, prompt: prompt, quality: quality)
+
+        var lastContact = Date()
+        while true {
+            try await Task.sleep(for: .seconds(2))
+            let status: [String: Any]
+            do {
+                let (data, resp) = try await send(try request("/api/jobs/\(jobID)"))
+                try check(resp, data)
+                status = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                lastContact = Date()
+            } catch GatewayError.unreachable {
+                // App was in the background or Wi-Fi blipped: keep trying for a while.
+                guard Date().timeIntervalSince(lastContact) < 300 else { throw GatewayError.unreachable("lost contact for 5 minutes") }
+                await progress(.reconnecting)
+                continue
+            }
+
+            switch status["status"] as? String {
+            case "queued":
+                await progress(.queued(ahead: status["position"] as? Int ?? 0))
+            case "running":
+                await progress(.running(elapsed: status["elapsed"] as? Double ?? 0))
+            case "done":
+                await progress(.downloading)
+                return try await download(jobID)
+            case "error":
+                throw GatewayError.server(status["error"] as? String ?? "Edit failed on the PC.")
+            default:
+                throw GatewayError.server("Unexpected reply from the PC.")
+            }
+        }
+    }
+
+    private func submit(image: Data, refs: [Data], prompt: String, quality: Quality) async throws -> String {
         struct Body: Encodable { let prompt: String; let image: String; let refs: [String]; let quality: String }
-        var r = try request("/api/edit")
+        var r = try request("/api/jobs")
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = try JSONEncoder().encode(Body(prompt: prompt,
@@ -86,11 +138,28 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
                                                    quality: quality.rawValue))
         let (data, resp) = try await send(r)
         try check(resp, data)
-        guard let img = UIImage(data: data) else { throw GatewayError.badImage }
-        let h = resp as? HTTPURLResponse
-        return EditResult(image: img,
-                          seed: h?.value(forHTTPHeaderField: "X-Seed") ?? "",
-                          seconds: h?.value(forHTTPHeaderField: "X-Elapsed") ?? "")
+        guard let id = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String,
+              !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+        else { throw GatewayError.server("Unexpected reply from the PC.") }
+        return id
+    }
+
+    private func download(_ jobID: String) async throws -> EditResult {
+        var attempts = 0
+        while true {
+            do {
+                let (data, resp) = try await send(try request("/api/jobs/\(jobID)/image"))
+                try check(resp, data)
+                guard let img = UIImage(data: data) else { throw GatewayError.badImage }
+                let h = resp as? HTTPURLResponse
+                return EditResult(image: img,
+                                  seed: h?.value(forHTTPHeaderField: "X-Seed") ?? "",
+                                  seconds: h?.value(forHTTPHeaderField: "X-Elapsed") ?? "")
+            } catch GatewayError.unreachable where attempts < 60 {
+                attempts += 1
+                try await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 
     // MARK: plumbing
@@ -98,18 +167,18 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
     private func send(_ r: URLRequest) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(for: r)
-        } catch let e as URLError where e.code == .cancelled || e.code == .serverCertificateUntrusted
-                                      || e.code == .secureConnectionFailed {
-            throw GatewayError.certificateMismatch
         } catch let e as URLError {
-            throw GatewayError.server("Can't reach the PC (\(e.localizedDescription)). Is ./run.sh running and are you on the same Wi-Fi?")
+            if pinFailed || e.code == .serverCertificateUntrusted || e.code == .serverCertificateHasUnknownRoot {
+                throw GatewayError.certificateMismatch
+            }
+            throw GatewayError.unreachable(e.localizedDescription)
         }
     }
 
     private func check(_ resp: URLResponse, _ data: Data) throws {
         guard let h = resp as? HTTPURLResponse else { throw GatewayError.server("No response") }
         switch h.statusCode {
-        case 200: return
+        case 200, 202: return
         case 401: throw GatewayError.notPaired
         case 503: throw GatewayError.busy
         default:
@@ -128,10 +197,10 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
               let trust = challenge.protectionSpace.serverTrust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
               let leaf = chain.first
-        else { return (.cancelAuthenticationChallenge, nil) }
+        else { pinFailed = true; return (.cancelAuthenticationChallenge, nil) }
         let der = SecCertificateCopyData(leaf) as Data
         let fp = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
-        guard fp == pairing.fingerprint else { return (.cancelAuthenticationChallenge, nil) }
+        guard fp == pairing.fingerprint else { pinFailed = true; return (.cancelAuthenticationChallenge, nil) }
         return (.useCredential, URLCredential(trust: trust))
     }
 }
