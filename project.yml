@@ -1,0 +1,27 @@
+# XcodeGen spec. On the Mac:  brew install xcodegen && xcodegen
+# then open LocalImageEdit.xcodeproj
+name: LocalImageEdit
+options:
+  bundleIdPrefix: com.rameshthiyagu
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    DEVELOPMENT_TEAM: ""          # set your Apple ID team in Xcode → Signing
+    CODE_SIGN_STYLE: Automatic
+targets:
+  LocalImageEdit:
+    type: application
+    platform: iOS
+    sources: [LocalImageEdit]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rameshthiyagu.LocalImageEdit
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: LocalImageEdit/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

@@ -1,0 +1,100 @@
+# Local Edit (iOS)
+
+An iPhone app that sends a photo and an edit prompt to **your own PC**, which
+runs Qwen-Image-Edit-2511 locally. The app works only over your Wi-Fi. No
+image, prompt or result goes to any cloud service.
+
+```
+iPhone app ──Wi-Fi, HTTPS (pinned cert) + token──▶ phone_gateway.py :8443 ──localhost──▶ ComfyUI :8188 ──▶ RTX 5080
+                                                    └──────── PC, firewall group "nonet": no internet ────────┘
+```
+
+The server side lives in `~/Documents/local/genai/image` (`run.sh`,
+`phone_gateway.py`, `setup_lockdown.sh`).
+
+## 1. PC (once)
+
+```bash
+cd ~/Documents/local/genai/image
+sudo ./setup_lockdown.sh
+./run.sh
+```
+
+`run.sh` prints a pairing QR code in the terminal and also saves it to
+`gateway/pairing_qr.png`. To show it again later:
+
+```bash
+./venv/bin/python phone_gateway.py --pair
+```
+
+## 2. Build and install on your iPhone (needs a Mac)
+
+iOS apps can only be built with Xcode on macOS.
+
+1. Copy this folder to the Mac.
+2. Generate the Xcode project:
+   ```bash
+   brew install xcodegen
+   ```
+   ```bash
+   cd image_processing && xcodegen
+   ```
+3. Open `LocalImageEdit.xcodeproj`. Under *Signing & Capabilities*, pick
+   your Team (a free Apple ID works). If Xcode says the bundle ID is taken,
+   change `com.rameshthiyagu.LocalImageEdit` to something unique.
+4. Plug in the iPhone and turn on Developer Mode (*Settings → Privacy &
+   Security → Developer Mode*). Select the phone as the run target and
+   press ▶.
+5. On the phone, trust the developer profile (*Settings → General → VPN &
+   Device Management*).
+
+With a free Apple ID, the app has to be reinstalled from Xcode every 7 days.
+A paid developer account removes that limit.
+
+## 3. Pair and use
+
+1. Open **Local Edit** and allow *Local Network* access when asked.
+2. Tap **Scan QR code** and point the phone at the code on the PC (or paste
+   the pairing link).
+3. Pick a photo, type the edit, and tap **Edit image**. *Fast* takes about
+   15 s, *Best* about 2 min. Hold the image to compare it with the original.
+
+## Privacy guarantees and where they come from
+
+| Guarantee | How |
+|---|---|
+| Wi-Fi only | `allowsCellularAccess = false`. The Edit button is disabled unless an `NWPathMonitor` sees Wi-Fi. |
+| No VPN detours | Edits are blocked while a VPN tunnel is active. |
+| Local addresses only | The app talks only to RFC1918 / link-local IPv4 literals (`10.*`, `172.16–31.*`, `192.168.*`, `169.254.*`). Pairing links with any other host are rejected. |
+| Only your PC | TLS certificate pinned by SHA-256, plus a 256-bit pairing token. The token is stored in the Keychain as *this device only*, so it is never synced to iCloud. |
+| No leftovers | Ephemeral `URLSession`: no cache, no cookies. Photos are re-encoded before upload, which strips GPS location and other metadata. |
+| PC can't phone home | ComfyUI and the gateway run in the `nonet` group. The firewall allows localhost, plus replies to connections that LAN devices open. Any new outbound connection is rejected. |
+| LAN-only server | The gateway binds to the Wi-Fi IP, rejects non-private client IPs, and exposes a single `/api/edit` action. ComfyUI itself stays on 127.0.0.1. ufw opens port 8443 to private ranges only. |
+
+**Two things outside the app's control:**
+- **Save to Photos:** if iCloud Photos is turned on, iOS syncs saved images
+  like any other photo.
+- **Picking photos stored in iCloud:** iOS may download the original from
+  iCloud. That is Apple downloading your own photo to the phone; nothing is
+  uploaded.
+
+## If the PC's IP changes
+
+The certificate doesn't change, but the address does. Re-scan the QR code
+from `--pair`, or give the PC a fixed DHCP reservation in your router.
+
+To revoke every paired phone, run:
+
+```bash
+./venv/bin/python phone_gateway.py --new-token
+```
+
+## Files
+
+- `project.yml`: XcodeGen project spec (iOS 17+)
+- `LocalImageEdit/LocalImageEditApp.swift`: app entry point; shows pairing or the editor
+- `LocalImageEdit/PairingView.swift`: QR scanner (VisionKit) and paste-link pairing
+- `LocalImageEdit/EditorView.swift`: photo picker, prompt, result, compare and save
+- `LocalImageEdit/GatewayClient.swift`: HTTPS client with cert pinning; image re-encoding
+- `LocalImageEdit/NetworkMonitor.swift`: Wi-Fi and VPN detection
+- `LocalImageEdit/Pairing.swift`: pairing-link parsing; Keychain storage
