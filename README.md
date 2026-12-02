@@ -31,15 +31,9 @@ sudo ./setup_lockdown.sh
 
 iOS apps can only be built with Xcode on macOS.
 
-1. Copy this folder to the Mac.
-2. Generate the Xcode project:
-   ```bash
-   brew install xcodegen
-   ```
-   ```bash
-   cd image_processing && xcodegen
-   ```
-3. Open `LocalImageEdit.xcodeproj`. Under *Signing & Capabilities*, pick
+1. Clone this repo on the Mac. You need Xcode 16 or later.
+2. Open `LocalImageEdit.xcodeproj`.
+3. Select the **LocalImageEdit** target. Under *Signing & Capabilities*, pick
    your Team (a free Apple ID works). If Xcode says the bundle ID is taken,
    change `com.rameshthiyagu.LocalImageEdit` to something unique.
 4. Plug in the iPhone and turn on Developer Mode (*Settings → Privacy &
@@ -91,7 +85,8 @@ To revoke every paired phone, run:
 
 ## Files
 
-- `project.yml`: XcodeGen project spec (iOS 17+)
+- `LocalImageEdit.xcodeproj`: Xcode 16 project (iOS 17+). It uses a synced
+  folder, so files added to `LocalImageEdit/` are picked up automatically.
 - `LocalImageEdit/LocalImageEditApp.swift`: app entry point; shows pairing or the editor
 - `LocalImageEdit/PairingView.swift`: QR scanner (VisionKit) and paste-link pairing
 - `LocalImageEdit/EditorView.swift`: photo picker, prompt, result, compare and save
