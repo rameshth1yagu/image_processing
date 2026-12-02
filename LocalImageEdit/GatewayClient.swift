@@ -10,7 +10,7 @@ enum GatewayError: LocalizedError {
         case .notLocal: return "The PC address is not a local-network address."
         case .blocked(let why): return why
         case .notPaired: return "Pairing is no longer valid. Scan the QR code on the PC again."
-        case .busy: return "The PC is busy with other edits. Try again shortly."
+        case .busy: return "The PC is busy with other jobs. Try again shortly."
         case .certificateMismatch: return "The PC's security certificate doesn't match the pairing. Re-pair to continue."
         case .unreachable(let why): return "Can't reach the PC (\(why)). Is ./run.sh running, and are you on the same Wi-Fi?"
         case .server(let msg): return msg
@@ -24,12 +24,43 @@ enum Quality: String, CaseIterable, Identifiable {
     case fast, best
     var id: String { rawValue }
     var label: String { self == .fast ? "Fast (~20 s)" : "Best (~4 min)" }
+    /// Rough times for one 5-second video part on the PC.
+    var videoLabel: String { self == .fast ? "Fast (~5 min)" : "Best (~25 min)" }
 }
 
 struct GalleryItem: Identifiable, Hashable {
     let name: String
     let created: Date
     var id: String { name }
+}
+
+struct VideoItem: Identifiable, Hashable {
+    let name: String
+    let created: Date
+    let seconds: Double
+    let parts: Int
+    var id: String { name }
+}
+
+struct HealthInfo {
+    let ok: Bool
+    let video: Bool          // video models installed on the PC
+    let videoMaxSeconds: Int
+}
+
+/// What a new video job starts from.
+enum VideoSource {
+    case image(Data)                         // a new 5-second video from a photo
+    case extendJob(String)                   // +5 s on the video an earlier job made
+    case extendAlbum(name: String, key: String)  // +5 s on a video from the hidden album
+}
+
+struct VideoResult {
+    let fileURL: URL          // temporary local copy, deleted when no longer shown
+    let jobID: String
+    let seconds: Double
+    let parts: Int
+    let canExtend: Bool
 }
 
 struct EditResult {
@@ -107,19 +138,31 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         return Pairing(host: invite.host, port: invite.port, token: token, fingerprint: invite.fingerprint)
     }
 
-    func health() async throws -> Bool {
+    func healthInfo() async throws -> HealthInfo {
         let (data, resp) = try await send(try request("/api/health"))
         try check(resp, data)
-        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return obj?["ok"] as? Bool ?? false
+        let obj = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return HealthInfo(ok: obj["ok"] as? Bool ?? false,
+                          video: obj["video"] as? Bool ?? false,
+                          videoMaxSeconds: obj["video_max_seconds"] as? Int ?? 20)
     }
+
+    func health() async throws -> Bool { try await healthInfo().ok }
 
     func edit(image: Data, refs: [Data], prompt: String, quality: Quality,
               progress: @escaping @MainActor (JobProgress) -> Void) async throws -> EditResult {
         await progress(.uploading)
         let jobID = try await submit(image: image, refs: refs, prompt: prompt, quality: quality)
+        _ = try await waitForJob(jobID, progress: progress)
+        await progress(.downloading)
+        return try await download(jobID)
+    }
 
-        var lastContact = Date()
+    /// Polls a job until it is done. Only failed polls count toward giving up, so
+    /// time the app spends suspended in the background never counts.
+    private func waitForJob(_ jobID: String,
+                            progress: @escaping @MainActor (JobProgress) -> Void) async throws -> [String: Any] {
+        var failures = 0
         while true {
             try await Task.sleep(for: .seconds(2))
             let status: [String: Any]
@@ -127,10 +170,11 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
                 let (data, resp) = try await send(try request("/api/jobs/\(jobID)"))
                 try check(resp, data)
                 status = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-                lastContact = Date()
+                failures = 0
             } catch GatewayError.unreachable {
-                // App was in the background or Wi-Fi blipped: keep trying for a while.
-                guard Date().timeIntervalSince(lastContact) < 300 else { throw GatewayError.unreachable("lost contact for 5 minutes") }
+                // Wi-Fi blipped or the app just came back: keep trying for a while.
+                failures += 1
+                guard failures < 60 else { throw GatewayError.unreachable("lost contact with the PC") }
                 await progress(.reconnecting)
                 continue
             }
@@ -141,14 +185,115 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
             case "running":
                 await progress(.running(elapsed: status["elapsed"] as? Double ?? 0))
             case "done":
-                await progress(.downloading)
-                return try await download(jobID)
+                return status
             case "error":
-                throw GatewayError.server(status["error"] as? String ?? "Edit failed on the PC.")
+                throw GatewayError.server(status["error"] as? String ?? "The job failed on the PC.")
             default:
                 throw GatewayError.server("Unexpected reply from the PC.")
             }
         }
+    }
+
+    // MARK: video
+
+    /// Starts a video job on the PC and returns its id. The job keeps running
+    /// on the PC even if the app is closed.
+    func submitVideo(_ source: VideoSource, prompt: String, quality: Quality) async throws -> String {
+        var body: [String: Any] = ["kind": "video", "prompt": prompt, "quality": quality.rawValue]
+        var r = try request("/api/jobs")
+        switch source {
+        case .image(let data): body["image"] = data.base64EncodedString()
+        case .extendJob(let id): body["extend_job"] = id
+        case .extendAlbum(let name, let key):
+            body["extend"] = name
+            r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        }
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await send(r)
+        if case .extendAlbum = source { try checkGallery(resp, data) } else { try check(resp, data) }
+        return try jobID(from: data)
+    }
+
+    /// Waits for a video job, then downloads the MP4 to a temporary file.
+    func waitVideo(_ jobID: String, progress: @escaping @MainActor (JobProgress) -> Void) async throws -> VideoResult {
+        let status = try await waitForJob(jobID, progress: progress)
+        await progress(.downloading)
+        let file = try await downloadFile("/api/jobs/\(jobID)/video", galleryKey: nil)
+        return VideoResult(fileURL: file, jobID: jobID,
+                           seconds: status["seconds"] as? Double ?? 5,
+                           parts: status["parts"] as? Int ?? 1,
+                           canExtend: status["can_extend"] as? Bool ?? false)
+    }
+
+    func videoList(key: String) async throws -> [VideoItem] {
+        var r = try request("/api/videos")
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        try checkGallery(resp, data)
+        let obj = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (obj["videos"] as? [[String: Any]] ?? []).compactMap { d in
+            guard let name = d["name"] as? String else { return nil }
+            let created = Date(timeIntervalSince1970: d["created"] as? Double ?? Double(d["created"] as? Int ?? 0))
+            return VideoItem(name: name, created: created,
+                             seconds: d["seconds"] as? Double ?? 5, parts: d["parts"] as? Int ?? 1)
+        }
+    }
+
+    func videoThumb(_ item: VideoItem, key: String) async throws -> UIImage {
+        var r = try request("/api/videos/\(Self.safe(item.name))/thumb")
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        try checkGallery(resp, data)
+        guard let img = UIImage(data: data) else { throw GatewayError.badImage }
+        return img
+    }
+
+    func videoFile(_ item: VideoItem, key: String) async throws -> URL {
+        try await downloadFile("/api/videos/\(Self.safe(item.name))", galleryKey: key)
+    }
+
+    /// Permanently deletes one video from the PC.
+    func deleteVideo(_ item: VideoItem, key: String) async throws {
+        var r = try request("/api/videos/\(Self.safe(item.name))")
+        r.httpMethod = "DELETE"
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        if (resp as? HTTPURLResponse)?.statusCode == 404 { return }  // already gone
+        try checkGallery(resp, data)
+    }
+
+    /// Downloads to a file in the app's temporary folder (encrypted while the
+    /// phone is locked). Callers delete it when it's no longer shown.
+    private func downloadFile(_ path: String, galleryKey: String?) async throws -> URL {
+        var attempts = 0
+        while true {
+            do {
+                var r = try request(path)
+                if let galleryKey { r.setValue(galleryKey, forHTTPHeaderField: "X-Gallery-Key") }
+                let (data, resp) = try await send(r)
+                if galleryKey != nil { try checkGallery(resp, data) } else { try check(resp, data) }
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("video-\(UUID().uuidString).mp4")
+                try data.write(to: url, options: [.atomic, .completeFileProtection])
+                return url
+            } catch GatewayError.unreachable where attempts < 20 {
+                attempts += 1
+                try await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    private static func safe(_ name: String) -> String {
+        name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_", "."])) ?? ""
+    }
+
+    private func jobID(from data: Data) throws -> String {
+        guard let id = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String,
+              !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+        else { throw GatewayError.server("Unexpected reply from the PC.") }
+        return id
     }
 
     private func submit(image: Data, refs: [Data], prompt: String, quality: Quality) async throws -> String {
@@ -162,10 +307,7 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
                                                    quality: quality.rawValue))
         let (data, resp) = try await send(r)
         try check(resp, data)
-        guard let id = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String,
-              !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
-        else { throw GatewayError.server("Unexpected reply from the PC.") }
-        return id
+        return try jobID(from: data)
     }
 
     private func download(_ jobID: String) async throws -> EditResult {
@@ -222,8 +364,7 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
     }
 
     func galleryImage(_ item: GalleryItem, key: String, thumbnail: Bool) async throws -> UIImage {
-        let safe = item.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_", "."])) ?? ""
-        var r = try request("/api/gallery/\(safe)" + (thumbnail ? "/thumb" : ""))
+        var r = try request("/api/gallery/\(Self.safe(item.name))" + (thumbnail ? "/thumb" : ""))
         r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
         let (data, resp) = try await send(r)
         try checkGallery(resp, data)
@@ -233,8 +374,7 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     /// Permanently deletes one edited photo from the PC.
     func deleteGalleryImage(_ item: GalleryItem, key: String) async throws {
-        let safe = item.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_", "."])) ?? ""
-        var r = try request("/api/gallery/\(safe)")
+        var r = try request("/api/gallery/\(Self.safe(item.name))")
         r.httpMethod = "DELETE"
         r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
         let (data, resp) = try await send(r)
@@ -266,7 +406,12 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         switch h.statusCode {
         case 200, 202: return
         case 401: throw GatewayError.notPaired
-        case 503: throw GatewayError.busy
+        case 503:
+            // e.g. "video models aren't installed"; otherwise the PC is busy.
+            if let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String {
+                throw GatewayError.server(msg)
+            }
+            throw GatewayError.busy
         default:
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
             throw GatewayError.server(msg ?? "PC returned error \(h.statusCode)")

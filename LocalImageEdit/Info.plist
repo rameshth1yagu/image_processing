@@ -38,7 +38,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing QR code shown on your computer.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save edited images to your photo library.</string>
+	<string>Save edited images and videos to your photo library.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

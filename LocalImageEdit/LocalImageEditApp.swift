@@ -9,7 +9,7 @@ struct LocalImageEditApp: App {
         WindowGroup {
             Group {
                 if let pairing {
-                    EditorView(pairing: pairing, onUnpair: {
+                    MainView(pairing: pairing, onUnpair: {
                         PairingStore.clear()
                         self.pairing = nil
                     })

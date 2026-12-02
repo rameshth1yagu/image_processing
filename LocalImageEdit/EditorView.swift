@@ -3,13 +3,8 @@ import SwiftUI
 import UIKit
 
 struct EditorView: View {
+    let client: GatewayClient
     let onUnpair: () -> Void
-    @State private var client: GatewayClient
-
-    init(pairing: Pairing, onUnpair: @escaping () -> Void) {
-        self.onUnpair = onUnpair
-        _client = State(initialValue: GatewayClient(pairing: pairing))
-    }
 
     @EnvironmentObject private var network: NetworkMonitor
     @State private var pick: PhotosPickerItem?
@@ -23,31 +18,18 @@ struct EditorView: View {
     @State private var working = false
     @State private var startedAt = Date()
     @State private var error: String?
-    @State private var pcOnline: Bool?
+    @State private var refreshStatus = 0
     @State private var savedNote: String?
     @State private var jobProgress: JobProgress = .uploading
-    @State private var titleTaps: [Date] = []
     @State private var showGalleryLock = false
-
-    /// 5 taps on the title within 3 seconds opens the hidden gallery password box.
-    private func titleTapped() {
-        let now = Date()
-        titleTaps = titleTaps.filter { now.timeIntervalSince($0) < 3 } + [now]
-        if titleTaps.count >= 5 {
-            titleTaps = []
-            showGalleryLock = true
-        }
-    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Local Edit")
-                        .font(.largeTitle.bold())
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: titleTapped)
-                    statusBar
+                    // 5 taps on the title opens the hidden album of edited photos.
+                    HiddenTitle(text: "Local Edit") { showGalleryLock = true }
+                    ConnectionBar(client: client, refresh: refreshStatus)
                     imageArea
                     pickers
                     TextField("Describe the edit, e.g. “remove the person on the left”", text: $prompt, axis: .vertical)
@@ -79,54 +61,31 @@ struct EditorView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showGalleryLock) {
-                GalleryLockView(client: client) { image in
-                    // A photo picked in the hidden album becomes the image to edit.
-                    source = image
-                    result = nil
-                    error = nil
-                    savedNote = nil
-                    showGalleryLock = false
+                GalleryLockView(client: client) { key, relock in
+                    GalleryView(client: client, key: key, onEdit: { image in
+                        // A photo picked in the hidden album becomes the image to edit.
+                        source = image
+                        result = nil
+                        error = nil
+                        savedNote = nil
+                        showGalleryLock = false
+                    }, onLocked: relock)
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Check connection") { Task { await ping() } }
+                        Button("Check connection") { refreshStatus += 1 }
                         Button("Unpair this PC", role: .destructive, action: onUnpair)
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
-            .task { await ping() }
-            .onChange(of: network.onWiFi) { _, _ in Task { await ping() } }
             .onChange(of: pick) { _, item in Task { await loadMain(item) } }
             .onChange(of: refPicks) { _, items in Task { await loadRefs(items) } }
         }
     }
 
     // MARK: sections
-
-    private var statusBar: some View {
-        HStack(spacing: 8) {
-            Circle().fill(statusColor).frame(width: 10, height: 10)
-            Text(statusText).font(.footnote)
-            Spacer()
-            Text(client.pairing.host).font(.footnote.monospaced()).foregroundStyle(.secondary)
-        }
-    }
-
-    private var statusColor: Color {
-        if network.blockReason != nil { return .orange }
-        switch pcOnline { case true?: return .green; case false?: return .red; default: return .gray }
-    }
-
-    private var statusText: String {
-        if let why = network.blockReason { return why }
-        switch pcOnline {
-        case true?: return "PC connected · local Wi-Fi only"
-        case false?: return "PC not reachable"
-        default: return "Checking…"
-        }
-    }
 
     @ViewBuilder private var imageArea: some View {
         let shown = (showOriginal || result == nil) ? source : result?.image
@@ -192,11 +151,6 @@ struct EditorView: View {
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func ping() async {
-        guard network.blockReason == nil else { pcOnline = nil; return }
-        pcOnline = (try? await client.health()) ?? false
-    }
-
     private func loadMain(_ item: PhotosPickerItem?) async {
         guard let item, let data = try? await item.loadTransferable(type: Data.self),
               let img = UIImage(data: data) else { return }
@@ -235,10 +189,10 @@ struct EditorView: View {
                 result = try await client.edit(image: main, refs: refData, prompt: text, quality: quality) { p in
                     jobProgress = p
                 }
-                pcOnline = true
             } catch {
                 self.error = error.localizedDescription
             }
+            refreshStatus += 1
         }
     }
 

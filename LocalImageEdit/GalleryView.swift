@@ -1,22 +1,27 @@
 import SwiftUI
 import UIKit
 
-/// Hidden screen: opened by tapping the "Local Edit" title 5 times.
+/// Hidden screen: opened by tapping a screen's title 5 times.
 /// Shows only a password box. The PC checks the password (today's date on
-/// the PC, YYYYDDMM) and, if it matches, the gallery of every edited photo
-/// stored on the PC appears.
-struct GalleryLockView: View {
+/// the PC, YYYYDDMM) and, if it matches, shows `content`: the album of edited
+/// photos or of videos stored on the PC. `relock` returns to the password box.
+struct GalleryLockView<Content: View>: View {
     let client: GatewayClient
-    /// Called with a gallery photo the user chose to edit; the editor loads it.
-    let onEdit: (UIImage) -> Void
+    let content: (_ key: String, _ relock: @escaping () -> Void) -> Content
     @State private var password = ""
     @State private var key: String?
     @State private var checking = false
     @FocusState private var focused: Bool
 
+    init(client: GatewayClient,
+         @ViewBuilder content: @escaping (_ key: String, _ relock: @escaping () -> Void) -> Content) {
+        self.client = client
+        self.content = content
+    }
+
     var body: some View {
         if let key {
-            GalleryView(client: client, key: key, onEdit: onEdit) { self.key = nil }
+            content(key) { self.key = nil }
         } else {
             VStack {
                 Spacer()

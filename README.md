@@ -1,8 +1,14 @@
 # Local Edit (iOS)
 
-An iPhone app that sends a photo and an edit prompt to **your own PC**, which
-runs Qwen-Image-Edit-2511 locally. The app works only over your Wi-Fi. No
-image, prompt or result goes to any cloud service.
+An iPhone app that sends a photo and a prompt to **your own PC**, which runs
+the AI models locally. Two tabs at the bottom:
+
+- **Image:** edits the photo with Qwen-Image-Edit-2511.
+- **Video:** turns the photo into a 5-second video with Wan 2.2 I2V A14B.
+  **Extend +5 s** continues it from the last frame, up to 20 s.
+
+The app works only over your Wi-Fi. No image, video, prompt or result goes to
+any cloud service.
 
 ```
 iPhone app ──Wi-Fi, HTTPS (pinned cert) + token──▶ phone_gateway.py :8443 ──localhost──▶ ComfyUI :8188 ──▶ RTX 5080
@@ -16,7 +22,7 @@ account, and starts at boot:
 |---|---|---|
 | Code, venv, models | `/opt/localedit` | root-owned, read-only |
 | Pairing token, TLS key, ComfyUI data | `/var/lib/localedit` | `localedit` only |
-| Phone uploads and edits | `~/Documents/out/genai/i` (`originals/`, `edited/`) | `localedit` only |
+| Phone uploads, edits and videos | `~/Documents/out/genai/i` (`originals/`, `edited/`, `videos/`) | `localedit` only |
 | ComfyUI API `127.0.0.1:8188` | firewall | `localedit` only |
 
 Nothing running as your normal user, AI agents included, can read the images
@@ -84,8 +90,42 @@ A paid developer account removes that limit.
 2. On the PC, run `/opt/localedit/pair.sh`. On the phone, tap **Scan QR
    code** (or paste the link). If pairing fails, run `pair.sh` again: each
    code works only once.
-3. Pick a photo, type the edit, and tap **Edit image**. *Fast* takes about
-   20 s, *Best* about 4 min. Hold the image to compare it with the original.
+3. **Image tab:** pick a photo, type the edit, and tap **Edit image**. *Fast*
+   takes about 20 s, *Best* about 4 min. Hold the image to compare it with
+   the original.
+4. **Video tab:** pick a photo, describe the motion, and tap **Make 5-second
+   video**. Then type what happens next and tap **Extend +5 s**, up to 20 s.
+   You can lock the phone or close the app; the PC keeps working and the app
+   picks the video up again when you reopen it.
+
+### Hidden albums
+
+Tap a tab's title 5 times (**Local Edit** or **Local Video**). A password box
+appears; the password is today's date on the PC as `YYYYDDMM`. The Image
+album holds every edited photo, and the Video album every video, all stored
+on the PC. From an album you can save to Photos, delete, or send an item back
+to its tab to edit it further (photo) or extend it (video).
+
+## Video
+
+| | |
+|---|---|
+| Model | Wan 2.2 I2V A14B, Q5_K_M GGUF (high-noise and low-noise experts), umt5-xxl fp8 text encoder, Wan 2.1 VAE |
+| Clip | 81 frames at 16 fps, smoothed to 32 fps with RIFE v4.26, about 720p with the photo's aspect ratio, H.264 CRF 16 |
+| Fast | Lightx2v 4-step LoRAs, about 5 min per 5 s (estimate) |
+| Best | 20 steps, cfg 3.5, about 25 min per 5 s (estimate) |
+| Extend | Starts from the exact last frame (saved losslessly), joined without a duplicate frame. Quality slowly drifts with each part, so the limit is 4 parts (20 s). |
+
+Image and video jobs share the GPU and run one at a time. ComfyUI's model
+cache is cleared before and after each video job, because both model sets
+don't fit in 30 GB of RAM at once.
+
+Install or update the video feature (moves the verified models into
+`/opt/localedit` and restarts the service):
+
+```bash
+sudo ~/Documents/local/genai/image/install_video/install.sh
+```
 
 ## Privacy guarantees and where they come from
 
@@ -97,11 +137,12 @@ A paid developer account removes that limit.
 | Only your PC | TLS certificate pinned by SHA-256, plus a 256-bit token unique to this phone, obtained once with a single-use QR code. The token is stored in the Keychain as *this device only*, so it is never synced to iCloud. |
 | No leftovers | Ephemeral `URLSession`: no cache, no cookies. Photos are re-encoded before upload, which strips GPS location and other metadata. |
 | PC can't phone home | ComfyUI and the gateway run in the `nonet` group. The firewall allows localhost, plus replies to connections that LAN devices open. Any new outbound connection is rejected. |
-| LAN-only server | The gateway binds to the Wi-Fi IP, rejects non-private client IPs, and exposes a single `/api/edit` action. ComfyUI itself stays on 127.0.0.1. ufw opens port 8443 to private ranges only. |
+| LAN-only server | The gateway binds to the Wi-Fi IP and rejects non-private client IPs. It exposes only image-edit and video jobs, plus the password-locked albums. ComfyUI itself stays on 127.0.0.1. ufw opens port 8443 to private ranges only. |
+| Albums need the password | Viewing, deleting or extending anything stored on the PC needs a short-lived key from the date password. A job's own result is available only to the phone that made it. |
 
 **Two things outside the app's control:**
 - **Save to Photos:** if iCloud Photos is turned on, iOS syncs saved images
-  like any other photo.
+  and videos like any other.
 - **Picking photos stored in iCloud:** iOS may download the original from
   iCloud. That is Apple downloading your own photo to the phone; nothing is
   uploaded.
@@ -117,9 +158,13 @@ fixed DHCP reservation in your router.
 
 - `LocalImageEdit.xcodeproj`: Xcode 16 project (iOS 17+). It uses a synced
   folder, so files added to `LocalImageEdit/` are picked up automatically.
-- `LocalImageEdit/LocalImageEditApp.swift`: app entry point; shows pairing or the editor
+- `LocalImageEdit/LocalImageEditApp.swift`: app entry point; shows pairing or the tabs
+- `LocalImageEdit/MainView.swift`: bottom tabs, hidden-title tap, connection bar, looping video player
 - `LocalImageEdit/PairingView.swift`: QR scanner (VisionKit) and paste-link pairing
-- `LocalImageEdit/EditorView.swift`: photo picker, prompt, result, compare and save
+- `LocalImageEdit/EditorView.swift`: Image tab: photo picker, prompt, result, compare and save
+- `LocalImageEdit/VideoView.swift`: Video tab: photo to video, Extend +5 s, play and save
+- `LocalImageEdit/GalleryView.swift`: password box (shared by both albums) and the photo album
+- `LocalImageEdit/VideoGalleryView.swift`: the video album
 - `LocalImageEdit/GatewayClient.swift`: HTTPS client with cert pinning; image re-encoding
 - `LocalImageEdit/NetworkMonitor.swift`: Wi-Fi and VPN detection
 - `LocalImageEdit/Pairing.swift`: pairing-link parsing; Keychain storage
