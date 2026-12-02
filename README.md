@@ -9,23 +9,41 @@ iPhone app ──Wi-Fi, HTTPS (pinned cert) + token──▶ phone_gateway.py :8
                                                     └──────── PC, firewall group "nonet": no internet ────────┘
 ```
 
-The server side lives in `~/Documents/local/genai/image` (`run.sh`,
-`phone_gateway.py`, `setup_lockdown.sh`).
+The server runs on the PC as the system service `localedit`, under its own
+account, and starts at boot:
 
-## 1. PC (once)
+| What | Where | Access |
+|---|---|---|
+| Code, venv, models | `/opt/localedit` | root-owned, read-only |
+| Pairing token, TLS key, ComfyUI data | `/var/lib/localedit` | `localedit` only |
+| Phone uploads and edits | `~/Documents/out/genai/i` (`originals/`, `edited/`) | `localedit` only |
+| ComfyUI API `127.0.0.1:8188` | firewall | `localedit` only |
+
+Nothing running as your normal user, AI agents included, can read the images
+or secrets, change the code, or call ComfyUI.
+
+## 1. PC
+
+The service is already installed. Useful commands:
 
 ```bash
-cd ~/Documents/local/genai/image
-sudo ./setup_lockdown.sh
-./run.sh
+/opt/localedit/pair.sh
 ```
-
-`run.sh` prints a pairing QR code in the terminal and also saves it to
-`gateway/pairing_qr.png`. To show it again later:
 
 ```bash
-./venv/bin/python phone_gateway.py --pair
+sudo journalctl -u localedit -f
 ```
+
+```bash
+sudo systemctl restart localedit
+```
+
+```bash
+sudo -u localedit ls ~/Documents/out/genai/i/edited
+```
+
+`pair.sh` shows the pairing QR code and link. The pairing link is never
+written to the service log.
 
 ## 2. Build and install on your iPhone (needs a Mac)
 
@@ -75,12 +93,14 @@ A paid developer account removes that limit.
 ## If the PC's IP changes
 
 The certificate doesn't change, but the address does. Re-scan the QR code
-from `--pair`, or give the PC a fixed DHCP reservation in your router.
+from `/opt/localedit/pair.sh`, then restart the service (`sudo systemctl
+restart localedit`). Better: give the PC a fixed DHCP reservation in your
+router.
 
 To revoke every paired phone, run:
 
 ```bash
-./venv/bin/python phone_gateway.py --new-token
+/opt/localedit/pair.sh --new-token && sudo systemctl restart localedit
 ```
 
 ## Files
