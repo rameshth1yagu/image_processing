@@ -3,8 +3,8 @@ import UIKit
 
 /// Hidden screen: opened by tapping a screen's title 5 times.
 /// Shows only a password box. The PC checks the password (today's date on
-/// the PC, YYYYDDMM) and, if it matches, shows `content`: the album of edited
-/// photos or of videos stored on the PC. `relock` returns to the password box.
+/// the PC, YYYYDDMM) and, if it matches, shows `content`: the hidden album of
+/// photos and videos stored on the PC. `relock` returns to the password box.
 struct GalleryLockView<Content: View>: View {
     let client: GatewayClient
     let content: (_ key: String, _ relock: @escaping () -> Void) -> Content
@@ -64,17 +64,56 @@ struct GalleryLockView<Content: View>: View {
     }
 }
 
-struct GalleryView: View {
+/// One photo or video stored on the PC.
+enum AlbumEntry: Identifiable, Hashable {
+    case photo(GalleryItem)
+    case video(VideoItem)
+
+    var id: String {
+        switch self {
+        case .photo(let p): return "p:" + p.name
+        case .video(let v): return "v:" + v.name
+        }
+    }
+
+    var created: Date {
+        switch self {
+        case .photo(let p): return p.created
+        case .video(let v): return v.created
+        }
+    }
+
+    var isPhoto: Bool {
+        if case .photo = self { return true }
+        return false
+    }
+}
+
+/// The hidden album: every edited photo and every video stored on the PC,
+/// newest first. Opened from either tab (5 taps on its title + date password).
+struct AlbumView: View {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All", photos = "Photos", videos = "Videos"
+        var id: String { rawValue }
+    }
+
     let client: GatewayClient
     let key: String
-    let onEdit: (UIImage) -> Void
+    let maxParts: Int
     let onLocked: () -> Void
+    /// Photo → Image tab, to edit further.
+    let onEditPhoto: (UIImage) -> Void
+    /// Photo → Video tab, to turn into a video.
+    let onMakeVideo: (UIImage) -> Void
+    /// Video (and its downloaded file) → Video tab, to extend.
+    let onExtendVideo: (VideoItem, URL) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var items: [GalleryItem] = []
+    @State private var filter: Filter = .all
+    @State private var entries: [AlbumEntry] = []
     @State private var loading = true
     @State private var error: String?
-    @State private var selected: GalleryItem?
+    @State private var selected: AlbumEntry?
     @State private var selecting = false
     @State private var picked: Set<String> = []
     @State private var confirmDelete = false
@@ -82,40 +121,57 @@ struct GalleryView: View {
 
     private let columns = [GridItem(.adaptive(minimum: 105), spacing: 4)]
 
+    private var shown: [AlbumEntry] {
+        switch filter {
+        case .all: return entries
+        case .photos: return entries.filter(\.isPhoto)
+        case .videos: return entries.filter { !$0.isPhoto }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
+                Picker("Show", selection: $filter) {
+                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.top, 8)
+
                 if let error {
                     Text(error).foregroundStyle(.red).padding()
                 } else if loading {
                     ProgressView().padding(40)
-                } else if items.isEmpty {
-                    Text("No edited photos on the PC yet.").foregroundStyle(.secondary).padding(40)
+                } else if shown.isEmpty {
+                    Text(filter == .videos ? "No videos on the PC yet."
+                         : filter == .photos ? "No edited photos on the PC yet." : "Nothing on the PC yet.")
+                        .foregroundStyle(.secondary).padding(40)
                 } else {
                     LazyVGrid(columns: columns, spacing: 4) {
-                        ForEach(items) { item in
-                            Button { tapped(item) } label: {
-                                GalleryThumb(client: client, key: key, item: item, onLocked: onLocked)
+                        ForEach(shown) { entry in
+                            Button { tapped(entry) } label: {
+                                thumb(entry)
                                     .overlay(alignment: .bottomTrailing) {
                                         if selecting {
-                                            Image(systemName: picked.contains(item.name) ? "checkmark.circle.fill" : "circle")
+                                            Image(systemName: picked.contains(entry.id) ? "checkmark.circle.fill" : "circle")
                                                 .font(.title3)
-                                                .foregroundStyle(.white, picked.contains(item.name) ? Color.accentColor : .black.opacity(0.3))
+                                                .foregroundStyle(.white, picked.contains(entry.id) ? Color.accentColor : .black.opacity(0.3))
                                                 .padding(6)
                                         }
                                     }
-                                    .opacity(selecting && !picked.contains(item.name) ? 0.75 : 1)
+                                    .opacity(selecting && !picked.contains(entry.id) ? 0.75 : 1)
                             }
                         }
                     }
                     .padding(4)
                 }
             }
-            .navigationTitle(selecting ? "\(picked.count) selected" : "Edited on PC (\(items.count))")
+            .navigationTitle(selecting ? "\(picked.count) selected" : "On PC (\(shown.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if !items.isEmpty {
+                    if !entries.isEmpty {
                         Button(selecting ? "Cancel" : "Select") {
                             selecting.toggle()
                             picked = []
@@ -134,7 +190,7 @@ struct GalleryView: View {
                     }
                 }
             }
-            .confirmationDialog("Delete \(picked.count) photo\(picked.count == 1 ? "" : "s") from the PC?",
+            .confirmationDialog("Delete \(picked.count) item\(picked.count == 1 ? "" : "s") from the PC?",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete permanently", role: .destructive) { Task { await deletePicked() } }
             } message: {
@@ -142,29 +198,44 @@ struct GalleryView: View {
             }
             .refreshable { await load() }
             .task { await load() }
-            .sheet(item: $selected) { item in
-                GalleryDetail(client: client, key: key, item: item, onLocked: onLocked,
-                              onEdit: { image in
-                                  selected = nil
-                                  onEdit(image)
-                                  dismiss()
-                              },
-                              onDeleted: { items.removeAll { $0.name == item.name } })
+            .fullScreenCover(item: $selected) { entry in
+                // Swipe through what the filter shows, starting at the tapped item.
+                // Picking an action closes the whole album (MainView), so no extra dismiss here.
+                AlbumViewer(client: client, key: key, maxParts: maxParts, items: shown, start: entry.id,
+                            onLocked: onLocked, onEditPhoto: onEditPhoto, onMakeVideo: onMakeVideo,
+                            onExtendVideo: onExtendVideo,
+                            onDeleted: { gone in entries.removeAll { $0.id == gone.id } })
             }
         }
     }
 
-    private func tapped(_ item: GalleryItem) {
+    @ViewBuilder private func thumb(_ entry: AlbumEntry) -> some View {
+        switch entry {
+        case .photo(let item): PhotoThumb(client: client, key: key, item: item, onLocked: onLocked)
+        case .video(let item): VideoThumb(client: client, key: key, item: item, onLocked: onLocked)
+        }
+    }
+
+    private func tapped(_ entry: AlbumEntry) {
         if selecting {
-            if picked.contains(item.name) { picked.remove(item.name) } else { picked.insert(item.name) }
+            if picked.contains(entry.id) { picked.remove(entry.id) } else { picked.insert(entry.id) }
         } else {
-            selected = item
+            selected = entry
         }
     }
 
     private func load() async {
         do {
-            items = try await client.galleryList(key: key)
+            let photos = try await client.galleryList(key: key).map(AlbumEntry.photo)
+            var videos: [AlbumEntry] = []
+            do {
+                videos = try await client.videoList(key: key).map(AlbumEntry.video)
+            } catch GatewayError.galleryLocked {
+                throw GatewayError.galleryLocked
+            } catch {
+                videos = []   // PC without the video feature: show photos only
+            }
+            entries = (photos + videos).sorted { $0.created > $1.created }
             error = nil
         } catch GatewayError.galleryLocked {
             onLocked()
@@ -177,11 +248,14 @@ struct GalleryView: View {
     private func deletePicked() async {
         deleting = true
         defer { deleting = false }
-        for item in items where picked.contains(item.name) {
+        for entry in entries where picked.contains(entry.id) {
             do {
-                try await client.deleteGalleryImage(item, key: key)
-                items.removeAll { $0.name == item.name }
-                picked.remove(item.name)
+                switch entry {
+                case .photo(let item): try await client.deleteGalleryImage(item, key: key)
+                case .video(let item): try await client.deleteVideo(item, key: key)
+                }
+                entries.removeAll { $0.id == entry.id }
+                picked.remove(entry.id)
             } catch GatewayError.galleryLocked {
                 onLocked()
                 return
@@ -194,7 +268,7 @@ struct GalleryView: View {
     }
 }
 
-private struct GalleryThumb: View {
+struct PhotoThumb: View {
     let client: GatewayClient
     let key: String
     let item: GalleryItem
@@ -219,88 +293,5 @@ private struct GalleryThumb: View {
                     onLocked()
                 } catch {}
             }
-    }
-}
-
-private struct GalleryDetail: View {
-    let client: GatewayClient
-    let key: String
-    let item: GalleryItem
-    let onLocked: () -> Void
-    let onEdit: (UIImage) -> Void
-    let onDeleted: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
-    @State private var note: String?
-    @State private var confirmDelete = false
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                if let image {
-                    Image(uiImage: image).resizable().scaledToFit()
-                } else {
-                    ProgressView().frame(maxHeight: .infinity)
-                }
-                Text(item.created.formatted(date: .abbreviated, time: .shortened))
-                    .font(.footnote).foregroundStyle(.secondary)
-                if let note { Text(note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
-            }
-            .padding()
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        if let image { onEdit(image) }
-                    } label: {
-                        Label("Edit", systemImage: "wand.and.stars")
-                    }
-                    .disabled(image == nil)
-                }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button {
-                        if let image {
-                            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                            note = "Saved. If iCloud Photos is on, Apple will sync it like any other photo."
-                        }
-                    } label: {
-                        Label("Save to Photos", systemImage: "square.and.arrow.down")
-                    }
-                    .disabled(image == nil)
-                    Spacer()
-                    Button(role: .destructive) { confirmDelete = true } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                }
-            }
-            .confirmationDialog("Delete this photo from the PC?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete permanently", role: .destructive) { Task { await delete() } }
-            } message: {
-                Text("This can't be undone.")
-            }
-            .task {
-                do {
-                    image = try await client.galleryImage(item, key: key, thumbnail: false)
-                } catch GatewayError.galleryLocked {
-                    dismiss()
-                    onLocked()
-                } catch {
-                    note = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    private func delete() async {
-        do {
-            try await client.deleteGalleryImage(item, key: key)
-            onDeleted()
-            dismiss()
-        } catch GatewayError.galleryLocked {
-            dismiss()
-            onLocked()
-        } catch {
-            note = error.localizedDescription
-        }
     }
 }

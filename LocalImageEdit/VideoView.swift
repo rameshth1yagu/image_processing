@@ -4,10 +4,15 @@ import UIKit
 
 /// Photo → 5-second video, made on the PC (Wan 2.2). "Extend +5 s" continues
 /// the video from its last frame, up to the PC's limit (20 s).
-/// Tapping the "Local Video" title 5 times opens the hidden video album.
+/// Tapping the "Local Video" title 5 times opens the hidden album.
 struct VideoView: View {
     let client: GatewayClient
     let onUnpair: () -> Void
+    let onOpenAlbum: () -> Void
+    /// A photo picked in the hidden album to start a video from.
+    @Binding var incoming: IncomingPhoto?
+    /// A video picked in the hidden album to extend.
+    @Binding var incomingVideo: IncomingVideo?
 
     /// The video on screen, and how the PC finds it to extend it.
     struct Current {
@@ -34,7 +39,6 @@ struct VideoView: View {
     @State private var note: String?
     @State private var health: HealthInfo?
     @State private var refreshStatus = 0
-    @State private var showGalleryLock = false
 
     private var maxSeconds: Int { health?.videoMaxSeconds ?? 20 }
     private var maxParts: Int { max(1, maxSeconds / 5) }
@@ -43,8 +47,8 @@ struct VideoView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // 5 taps on the title opens the hidden album of videos.
-                    HiddenTitle(text: "Local Video") { showGalleryLock = true }
+                    // 5 taps on the title opens the hidden album (photos and videos).
+                    HiddenTitle(text: "Local Video", onSecret: onOpenAlbum)
                     ConnectionBar(client: client, refresh: refreshStatus) { health = $0 }
                     if let h = health, h.ok, !h.video {
                         Label("The video models aren't installed on the PC yet.", systemImage: "exclamationmark.triangle")
@@ -96,16 +100,10 @@ struct VideoView: View {
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
-            .sheet(isPresented: $showGalleryLock) {
-                GalleryLockView(client: client) { key, relock in
-                    VideoGalleryView(client: client, key: key, maxParts: maxParts, onLocked: relock) { item, url in
-                        // A video picked in the hidden album is shown here, ready to extend.
-                        showAlbumVideo(item, key: key, url: url)
-                        showGalleryLock = false
-                    }
-                }
-            }
             .onChange(of: pick) { _, item in Task { await loadPhoto(item) } }
+            .onChange(of: incoming) { _, _ in takeIncoming() }
+            .onChange(of: incomingVideo) { _, _ in takeIncoming() }
+            .onAppear(perform: takeIncoming)
             .task { resumePending() }
         }
     }
@@ -157,6 +155,25 @@ struct VideoView: View {
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if let current { return current.canExtend }
         return source != nil
+    }
+
+    private func takeIncoming() {
+        if let photo = incoming {
+            incoming = nil
+            source = photo.image
+            prompt = ""
+            if !working { clearCurrent() }
+        }
+        if let v = incomingVideo {
+            incomingVideo = nil
+            if working {
+                TempFiles.remove(v.url)   // finish the running job first
+                error = "A video is still being made. Open the album again when it's done to extend another."
+            } else {
+                // Shown here, ready to extend.
+                showAlbumVideo(v.item, key: v.key, url: v.url)
+            }
+        }
     }
 
     private func loadPhoto(_ item: PhotosPickerItem?) async {

@@ -98,13 +98,22 @@ A paid developer account removes that limit.
    You can lock the phone or close the app; the PC keeps working and the app
    picks the video up again when you reopen it.
 
-### Hidden albums
+### Hidden album
 
-Tap a tab's title 5 times (**Local Edit** or **Local Video**). A password box
-appears; the password is today's date on the PC as `YYYYDDMM`. The Image
-album holds every edited photo, and the Video album every video, all stored
-on the PC. From an album you can save to Photos, delete, or send an item back
-to its tab to edit it further (photo) or extend it (video).
+Tap either tab's title 5 times (**Local Edit** or **Local Video**). A password
+box appears; the password is today's date on the PC as `YYYYDDMM`. Both open
+the same album: every edited photo and every video stored on the PC, newest
+first, with an **All / Photos / Videos** filter.
+
+Tap an item to view it full screen. Swipe left or right for the next or
+previous item. Pinch or double-tap to zoom photos and videos, and drag to
+look around while zoomed.
+
+- **Photo:** **Edit photo** opens it in the Image tab, **Make video** opens it
+  in the Video tab. You can also save it to Photos or delete it.
+- **Video:** play it, **Extend +5 s** (opens it in the Video tab), save it to
+  Photos or delete it.
+- **Select** deletes several photos and videos at once.
 
 ## Video
 
@@ -159,12 +168,13 @@ fixed DHCP reservation in your router.
 - `LocalImageEdit.xcodeproj`: Xcode 16 project (iOS 17+). It uses a synced
   folder, so files added to `LocalImageEdit/` are picked up automatically.
 - `LocalImageEdit/LocalImageEditApp.swift`: app entry point; shows pairing or the tabs
-- `LocalImageEdit/MainView.swift`: bottom tabs, hidden-title tap, connection bar, looping video player
+- `LocalImageEdit/MainView.swift`: bottom tabs, opens the hidden album and routes picks to a tab, connection bar, looping video player
 - `LocalImageEdit/PairingView.swift`: QR scanner (VisionKit) and paste-link pairing
 - `LocalImageEdit/EditorView.swift`: Image tab: photo picker, prompt, result, compare and save
 - `LocalImageEdit/VideoView.swift`: Video tab: photo to video, Extend +5 s, play and save
-- `LocalImageEdit/GalleryView.swift`: password box (shared by both albums) and the photo album
-- `LocalImageEdit/VideoGalleryView.swift`: the video album
+- `LocalImageEdit/GalleryView.swift`: password box and the hidden album grid (photos and videos)
+- `LocalImageEdit/AlbumVideo.swift`: video tiles in the album
+- `LocalImageEdit/AlbumViewer.swift`: full-screen album viewer: swipe between items, zoom, actions
 - `LocalImageEdit/GatewayClient.swift`: HTTPS client with cert pinning; image re-encoding
 - `LocalImageEdit/NetworkMonitor.swift`: Wi-Fi and VPN detection
 - `LocalImageEdit/Pairing.swift`: pairing-link parsing; Keychain storage

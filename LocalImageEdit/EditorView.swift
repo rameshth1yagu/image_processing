@@ -5,6 +5,9 @@ import UIKit
 struct EditorView: View {
     let client: GatewayClient
     let onUnpair: () -> Void
+    let onOpenAlbum: () -> Void
+    /// A photo picked in the hidden album to edit further.
+    @Binding var incoming: IncomingPhoto?
 
     @EnvironmentObject private var network: NetworkMonitor
     @State private var pick: PhotosPickerItem?
@@ -21,14 +24,13 @@ struct EditorView: View {
     @State private var refreshStatus = 0
     @State private var savedNote: String?
     @State private var jobProgress: JobProgress = .uploading
-    @State private var showGalleryLock = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // 5 taps on the title opens the hidden album of edited photos.
-                    HiddenTitle(text: "Local Edit") { showGalleryLock = true }
+                    // 5 taps on the title opens the hidden album (photos and videos).
+                    HiddenTitle(text: "Local Edit", onSecret: onOpenAlbum)
                     ConnectionBar(client: client, refresh: refreshStatus)
                     imageArea
                     pickers
@@ -60,18 +62,8 @@ struct EditorView: View {
                 .padding()
             }
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showGalleryLock) {
-                GalleryLockView(client: client) { key, relock in
-                    GalleryView(client: client, key: key, onEdit: { image in
-                        // A photo picked in the hidden album becomes the image to edit.
-                        source = image
-                        result = nil
-                        error = nil
-                        savedNote = nil
-                        showGalleryLock = false
-                    }, onLocked: relock)
-                }
-            }
+            .onChange(of: incoming) { _, _ in takeIncoming() }
+            .onAppear(perform: takeIncoming)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -149,6 +141,16 @@ struct EditorView: View {
     private var canEdit: Bool {
         !working && source != nil && network.blockReason == nil
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// A photo picked in the hidden album becomes the image to edit.
+    private func takeIncoming() {
+        guard let photo = incoming else { return }
+        incoming = nil
+        source = photo.image
+        result = nil
+        error = nil
+        savedNote = nil
     }
 
     private func loadMain(_ item: PhotosPickerItem?) async {
