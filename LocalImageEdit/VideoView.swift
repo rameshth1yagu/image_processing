@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// Photo → 5-second video, made on the PC (Wan 2.2). "Extend +5 s" continues
-/// the video from its last frame, up to the PC's limit (20 s).
+/// the video from its last frame, up to the PC's limit (50 s).
 /// Tapping the "Local Video" title 5 times opens the hidden album.
 struct VideoView: View {
     let client: GatewayClient

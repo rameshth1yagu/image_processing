@@ -14,6 +14,8 @@ struct MainView: View {
     @State private var photoForEdit: IncomingPhoto?
     @State private var photoForVideo: IncomingPhoto?
     @State private var videoToExtend: IncomingVideo?
+    /// How many 5-second parts the PC allows (it says so in its health check).
+    @State private var maxParts = 10
 
     init(pairing: Pairing, onUnpair: @escaping () -> Void) {
         self.onUnpair = onUnpair
@@ -33,7 +35,7 @@ struct MainView: View {
         }
         .sheet(isPresented: $showAlbum) {
             GalleryLockView(client: client) { key, relock in
-                AlbumView(client: client, key: key, maxParts: 4, onLocked: relock,
+                AlbumView(client: client, key: key, maxParts: maxParts, onLocked: relock,
                           onEditPhoto: { image in
                               photoForEdit = IncomingPhoto(image: image)
                               tab = "image"
@@ -52,6 +54,11 @@ struct MainView: View {
             }
         }
         .task { TempFiles.removeOldVideos() }
+        .task(id: showAlbum) {
+            if showAlbum, let h = try? await client.healthInfo() {
+                maxParts = max(1, h.videoMaxSeconds / 5)
+            }
+        }
     }
 }
 
@@ -134,16 +141,24 @@ struct ConnectionBar: View {
     }
 }
 
-/// Plays a local video file on a muted loop.
+/// Plays a local video file on a muted loop. Pinch or double-tap to zoom;
+/// buttons for playback speed and pause.
 struct LoopingVideo: View {
     let url: URL
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
+    @State private var paused = false
+    @AppStorage(Playback.speedKey) private var speed = 1.0
 
     var body: some View {
-        VideoPlayer(player: player)
+        ZoomablePlayer(player: player)
+            .overlay(alignment: .bottomTrailing) {
+                PlaybackButtons(paused: $paused, speed: $speed).padding(10)
+            }
             .onAppear(perform: start)
             .onChange(of: url) { _, _ in start() }
+            .onChange(of: paused) { _, _ in apply() }
+            .onChange(of: speed) { _, _ in apply() }
             .onDisappear { player.pause() }
     }
 
@@ -152,7 +167,60 @@ struct LoopingVideo: View {
         player.removeAllItems()
         player.isMuted = true
         looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-        player.play()
+        apply()
+    }
+
+    private func apply() {
+        Playback.apply(player, playing: !paused, speed: speed)
+    }
+}
+
+/// Playback speed, shared by every video player in the app and remembered.
+enum Playback {
+    static let speedKey = "videoSpeed"
+    static let speeds: [Double] = [0.25, 0.5, 1, 1.5, 2]
+
+    static func label(_ speed: Double) -> String {
+        "\(speed.formatted(.number.precision(.fractionLength(0...2))))×"
+    }
+
+    static func apply(_ player: AVPlayer, playing: Bool, speed: Double) {
+        player.defaultRate = Float(speed)    // used by play() and when the loop restarts
+        if playing {
+            player.rate = Float(speed)
+        } else {
+            player.pause()
+        }
+    }
+}
+
+/// Speed menu (0.25× to 2×) and play/pause, drawn over a video.
+struct PlaybackButtons: View {
+    @Binding var paused: Bool
+    @Binding var speed: Double
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Menu {
+                Picker("Speed", selection: $speed) {
+                    ForEach(Playback.speeds, id: \.self) { Text(Playback.label($0)).tag($0) }
+                }
+            } label: {
+                Text(Playback.label(speed))
+                    .font(.subheadline.bold().monospacedDigit())
+                    .frame(minWidth: 52, minHeight: 44)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .accessibilityLabel("Playback speed")
+            Button { paused.toggle() } label: {
+                Image(systemName: paused ? "play.fill" : "pause.fill")
+                    .font(.headline)
+                    .frame(width: 44, height: 44)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel(paused ? "Play" : "Pause")
+        }
+        .foregroundStyle(.white)
     }
 }
 

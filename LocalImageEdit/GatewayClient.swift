@@ -25,7 +25,8 @@ enum Quality: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String { self == .fast ? "Fast (~20 s)" : "Best (~4 min)" }
     /// Rough times for one 5-second video part on the PC.
-    var videoLabel: String { self == .fast ? "Fast (~5 min)" : "Best (~25 min)" }
+    /// The PC runs the app's Fast as 480p 4-step and Best as 720p 4-step.
+    var videoLabel: String { self == .fast ? "Fast 480p" : "Best 720p" }
 }
 
 struct GalleryItem: Identifiable, Hashable {

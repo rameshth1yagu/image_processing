@@ -245,23 +245,16 @@ private struct VideoPage: View {
     @State private var looper: AVPlayerLooper?
     @State private var paused = false
     @State private var failed: String?
+    @AppStorage(Playback.speedKey) private var speed = 1.0
 
     var body: some View {
         ZStack {
             if file != nil {
                 ZoomablePlayer(player: player)
                     .overlay(alignment: .bottomTrailing) {
-                        Button {
-                            paused.toggle()
-                            apply()
-                        } label: {
-                            Image(systemName: paused ? "play.fill" : "pause.fill")
-                                .font(.headline).foregroundStyle(.white)
-                                .frame(width: 44, height: 44)
-                                .background(.ultraThinMaterial, in: Circle())
-                        }
-                        .padding(.trailing, 16)
-                        .padding(.bottom, 90)
+                        PlaybackButtons(paused: $paused, speed: $speed)
+                            .padding(.trailing, 16)
+                            .padding(.bottom, 90)
                     }
             } else if let failed {
                 Text(failed).foregroundStyle(.white).padding()
@@ -282,6 +275,8 @@ private struct VideoPage: View {
             apply()
         }
         .onChange(of: file) { _, _ in startLoop() }
+        .onChange(of: paused) { _, _ in apply() }
+        .onChange(of: speed) { _, _ in apply() }
         .onAppear(perform: startLoop)
         .onDisappear { player.pause() }
     }
@@ -294,7 +289,7 @@ private struct VideoPage: View {
     }
 
     private func apply() {
-        if isCurrent && !paused { player.play() } else { player.pause() }
+        Playback.apply(player, playing: isCurrent && !paused, speed: speed)
     }
 }
 

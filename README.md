@@ -5,7 +5,7 @@ the AI models locally. Two tabs at the bottom:
 
 - **Image:** edits the photo with Qwen-Image-Edit-2511.
 - **Video:** turns the photo into a 5-second video with Wan 2.2 I2V A14B.
-  **Extend +5 s** continues it from the last frame, up to 20 s.
+  **Extend +5 s** continues it from the last frame, up to 50 s.
 
 The app works only over your Wi-Fi. No image, video, prompt or result goes to
 any cloud service.
@@ -94,7 +94,9 @@ A paid developer account removes that limit.
    takes about 20 s, *Best* about 4 min. Hold the image to compare it with
    the original.
 4. **Video tab:** pick a photo, describe the motion, and tap **Make 5-second
-   video**. Then type what happens next and tap **Extend +5 s**, up to 20 s.
+   video**. Then type what happens next and tap **Extend +5 s**, up to 50 s.
+   Pinch or double-tap the video to zoom; the speed button plays it at
+   0.25× to 2×.
    You can lock the phone or close the app; the PC keeps working and the app
    picks the video up again when you reopen it.
 
@@ -107,7 +109,8 @@ first, with an **All / Photos / Videos** filter.
 
 Tap an item to view it full screen. Swipe left or right for the next or
 previous item. Pinch or double-tap to zoom photos and videos, and drag to
-look around while zoomed.
+look around while zoomed. Videos have a speed button (0.25×, 0.5×, 1×,
+1.5×, 2×); the chosen speed is remembered for every video in the app.
 
 - **Photo:** **Edit photo** opens it in the Image tab, **Make video** opens it
   in the Video tab. You can also save it to Photos or delete it.
@@ -120,14 +123,15 @@ look around while zoomed.
 | | |
 |---|---|
 | Model | Wan 2.2 I2V A14B, Q5_K_M GGUF (high-noise and low-noise experts), umt5-xxl fp8 text encoder, Wan 2.1 VAE |
-| Clip | 81 frames at 16 fps, smoothed to 32 fps with RIFE v4.26, about 720p with the photo's aspect ratio, H.264 CRF 16 |
-| Fast | Lightx2v 4-step LoRAs, about 5 min per 5 s (estimate) |
-| Best | 20 steps, cfg 3.5, about 25 min per 5 s (estimate) |
-| Extend | Starts from the exact last frame (saved losslessly), joined without a duplicate frame. Quality slowly drifts with each part, so the limit is 4 parts (20 s). |
+| Clip | 81 frames at 16 fps, smoothed to 32 fps with RIFE v4.26, the photo's aspect ratio, H.264 CRF 16 |
+| Fast (app) | 480p, Lightx2v 4-step LoRAs (the PC's "quick" mode) |
+| Best (app) | 720p, Lightx2v 4-step LoRAs (the PC's "fast" mode). The PC also has a 20-step 720p mode that the app doesn't offer yet. |
+| Extend | Starts from the exact last frame (saved losslessly), joined without a duplicate frame. Each 5 s clip is kept as made, and the joined video is encoded fresh from those clips, so extending doesn't re-compress the start again and again. Quality still drifts slowly with each part (the model only sees the last frame); the limit is 10 parts (50 s). |
 
-Image and video jobs share the GPU and run one at a time. ComfyUI's model
-cache is cleared before and after each video job, because both model sets
-don't fit in 30 GB of RAM at once.
+Image and video jobs share the GPU and run one at a time. Each video runs in two passes
+(high-noise expert, then low-noise expert) with ComfyUI's models unloaded
+before, between and after, because the models don't fit in 30 GB of RAM
+together.
 
 Install or update the video feature (moves the verified models into
 `/opt/localedit` and restarts the service):
