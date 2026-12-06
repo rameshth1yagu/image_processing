@@ -65,6 +65,16 @@ struct MainView: View {
                               videoToExtend = IncomingVideo(item: item, key: key, url: url)
                               tab = "video"
                               showAlbum = false
+                          },
+                          onPromptForImage: { text in
+                              promptForEdit = text
+                              tab = "image"
+                              showAlbum = false
+                          },
+                          onPromptForVideo: { text in
+                              promptForVideo = text
+                              tab = "video"
+                              showAlbum = false
                           })
             }
         }

@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// A few words → text of about the chosen length, written by the PC's local
-/// text model (Qwen3 4B). Plain text, or a prompt to hand to the Image or
-/// Video tab. Nothing is stored: the words and the result live only in this
-/// screen and in the PC's memory while it writes.
+/// A few words → text of about the chosen length, written by one of the PC's
+/// local text models (Hermes 3 by default, or Qwen3). Plain text, or a prompt
+/// to hand to the Image or Video tab. Every result is also kept in the hidden
+/// album on the PC, to reuse later.
 /// Tapping the "Local Prompt" title 5 times opens the hidden album.
 struct PromptView: View {
     let client: GatewayClient
@@ -20,6 +20,8 @@ struct PromptView: View {
     @EnvironmentObject private var network: NetworkMonitor
     @State private var topic = ""
     @State private var kind: TextKind = .text
+    /// The chosen model, remembered. Hermes unless you pick another.
+    @AppStorage("textModel") private var model = "hermes"
     @State private var words = 120
     @State private var result: String?
     @State private var working = false
@@ -54,6 +56,14 @@ struct PromptView: View {
                         if k != .text && words > 120 { words = 80 }   // prompts work best short
                     }
                     HStack {
+                        Text("Model")
+                        Spacer()
+                        Picker("Model", selection: $model) {
+                            ForEach(models) { Text($0.name).tag($0.id) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    HStack {
                         Text("Length")
                         Spacer()
                         Picker("Length", selection: $words) {
@@ -72,7 +82,7 @@ struct PromptView: View {
                     .disabled(!canRun)
                     if working {
                         TimelineView(.periodic(from: startedAt, by: 1)) { ctx in
-                            Text("\(Int(ctx.date.timeIntervalSince(startedAt))) s · written on your PC, nothing leaves your Wi-Fi")
+                            Text("\(Int(ctx.date.timeIntervalSince(startedAt))) s · written on your PC, nothing leaves your Wi-Fi. The first one takes longer while the model loads.")
                                 .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
@@ -117,6 +127,18 @@ struct PromptView: View {
 
     // MARK: actions
 
+    /// What the PC has installed, or the usual two before it has answered.
+    private var models: [TextModel] {
+        if let m = health?.textModels, !m.isEmpty { return m }
+        return TextModel.known
+    }
+
+    /// The picked model if the PC has it, otherwise the PC's default.
+    private var modelToUse: String? {
+        guard let h = health, !h.textModels.isEmpty else { return model }
+        return h.textModels.contains { $0.id == model } ? model : h.textDefault
+    }
+
     private var canRun: Bool {
         !working && network.blockReason == nil && health?.text != false
             && !topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -124,7 +146,7 @@ struct PromptView: View {
 
     private func run() {
         if let why = network.blockReason { error = why; return }  // re-check right before sending
-        let words = self.words, kind = self.kind
+        let words = self.words, kind = self.kind, model = modelToUse
         let text = topic.trimmingCharacters(in: .whitespacesAndNewlines)
         typing = false
         working = true
@@ -135,7 +157,10 @@ struct PromptView: View {
         Task {
             defer { working = false }
             do {
-                result = try await client.writeText(text, kind: kind, words: words) { p in jobProgress = p }
+                result = try await client.writeText(text, kind: kind, words: words, model: model) { p in
+                    jobProgress = p
+                }
+                note = "Kept in the hidden album."
             } catch {
                 self.error = error.localizedDescription
             }

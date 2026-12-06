@@ -89,11 +89,11 @@ enum AlbumEntry: Identifiable, Hashable {
     }
 }
 
-/// The hidden album: every edited photo and every video stored on the PC,
-/// newest first. Opened from either tab (5 taps on its title + date password).
+/// The hidden album: every edited photo, video and written prompt stored on
+/// the PC, newest first. Opened from any tab (5 taps on its title + date password).
 struct AlbumView: View {
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All", photos = "Photos", videos = "Videos"
+        case all = "All", photos = "Photos", videos = "Videos", prompts = "Prompts"
         var id: String { rawValue }
     }
 
@@ -107,10 +107,14 @@ struct AlbumView: View {
     let onMakeVideo: (UIImage) -> Void
     /// Video (and its downloaded file) → Video tab, to extend.
     let onExtendVideo: (VideoItem, URL) -> Void
+    /// A kept text → that tab's prompt box.
+    let onPromptForImage: (String) -> Void
+    let onPromptForVideo: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var filter: Filter = .all
     @State private var entries: [AlbumEntry] = []
+    @State private var texts: [TextItem] = []
     @State private var loading = true
     @State private var error: String?
     @State private var selected: AlbumEntry?
@@ -126,6 +130,7 @@ struct AlbumView: View {
         case .all: return entries
         case .photos: return entries.filter(\.isPhoto)
         case .videos: return entries.filter { !$0.isPhoto }
+        case .prompts: return []
         }
     }
 
@@ -143,6 +148,14 @@ struct AlbumView: View {
                     Text(error).foregroundStyle(.red).padding()
                 } else if loading {
                     ProgressView().padding(40)
+                } else if filter == .prompts {
+                    if texts.isEmpty {
+                        Text("No prompts yet. Texts written in the Prompt tab appear here.")
+                            .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(40)
+                    } else {
+                        PromptList(client: client, key: key, texts: $texts, onLocked: onLocked,
+                                   onUseForImage: onPromptForImage, onUseForVideo: onPromptForVideo)
+                    }
                 } else if shown.isEmpty {
                     Text(filter == .videos ? "No videos on the PC yet."
                          : filter == .photos ? "No edited photos on the PC yet." : "Nothing on the PC yet.")
@@ -167,11 +180,12 @@ struct AlbumView: View {
                     .padding(4)
                 }
             }
-            .navigationTitle(selecting ? "\(picked.count) selected" : "On PC (\(shown.count))")
+            .navigationTitle(selecting ? "\(picked.count) selected"
+                             : "On PC (\(filter == .prompts ? texts.count : shown.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if !entries.isEmpty {
+                    if !entries.isEmpty && filter != .prompts {
                         Button(selecting ? "Cancel" : "Select") {
                             selecting.toggle()
                             picked = []
@@ -198,6 +212,9 @@ struct AlbumView: View {
             }
             .refreshable { await load() }
             .task { await load() }
+            .onChange(of: filter) { _, f in
+                if f == .prompts { selecting = false; picked = [] }   // prompts are deleted one by one
+            }
             .fullScreenCover(item: $selected) { entry in
                 // Swipe through what the filter shows, starting at the tapped item.
                 // Picking an action closes the whole album (MainView), so no extra dismiss here.
@@ -236,6 +253,13 @@ struct AlbumView: View {
                 videos = []   // PC without the video feature: show photos only
             }
             entries = (photos + videos).sorted { $0.created > $1.created }
+            do {
+                texts = try await client.textList(key: key)
+            } catch GatewayError.galleryLocked {
+                throw GatewayError.galleryLocked
+            } catch {
+                texts = []    // PC without the text feature
+            }
             error = nil
         } catch GatewayError.galleryLocked {
             onLocked()

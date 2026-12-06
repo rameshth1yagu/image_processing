@@ -7,8 +7,8 @@ the AI models locally. Two tabs at the bottom:
 - **Video:** turns the photo into a 5-second video with Wan 2.2 I2V A14B.
   **Extend +5 s** continues it from the last frame, up to 50 s.
 - **Prompt:** turns a few words into text of the length you pick, with a
-  local text model (Qwen3-4B-Instruct-2507). It can also write a prompt for
-  the Image or Video tab and hand it over.
+  local text model (Hermes 3 by default, or Qwen3 4B). It can also write a
+  prompt for the Image or Video tab and hand it over.
 
 The app works only over your Wi-Fi. No image, video, prompt or result goes to
 any cloud service.
@@ -104,11 +104,11 @@ A paid developer account removes that limit.
    picks the video up again when you reopen it.
 
 5. **Prompt tab:** type a few words, pick **Text**, **Image prompt** or
-   **Video prompt** and a length (about 30 to 1000 words), and tap **Write**.
-   **Use for image** / **Use for video** puts the result in that tab's prompt
-   box. **Copy** copies it on this phone only (not to your other devices).
-   Nothing is saved: the words and the text exist only on screen and in the
-   PC's memory while it writes.
+   **Video prompt**, a **Model** (Hermes 3 or Qwen3, remembered) and a length
+   (about 30 to 1000 words), and tap **Write**. **Use for image** / **Use for
+   video** puts the result in that tab's prompt box. **Copy** copies it on
+   this phone only (not to your other devices). Every result is kept in the
+   hidden album on the PC.
 
 ### Hidden album
 
@@ -127,15 +127,20 @@ look around while zoomed. Videos have a speed button (0.25×, 0.5×, 1×,
 - **Video:** play it, **Extend +5 s** (opens it in the Video tab), save it to
   Photos or delete it.
 - **Select** deletes several photos and videos at once.
+- **Prompts** lists every text written in the Prompt tab, newest first. Tap
+  one to expand it: the text scrolls, and **Copy**, **Use** (for image or
+  video) and **Delete** are below it.
 
 ## Text
 
 | | |
 |---|---|
-| Model | Qwen3-4B-Instruct-2507, bf16 safetensors (Apache 2.0), about 8 GB |
-| Runs | In the phone gateway process (no-network group, Hugging Face offline mode, local files only), on the GPU when free |
-| Memory | Loads when a text job arrives, unloads before any image or video job and after 5 idle minutes |
-| Privacy | Prompts and results stay in memory; they aren't logged or written to disk |
+| Hermes 3 (default) | Hermes 3 Llama 3.1 8B by Nous Research, Q8_0 GGUF, about 8.5 GB (Llama 3.1 licence). Run by the official llama.cpp Vulkan build (b12376) as a child process of the gateway, listening only on a private Unix socket, with `--offline` |
+| Qwen3 | Qwen3-4B-Instruct-2507, bf16 safetensors (Apache 2.0), about 8 GB, run with transformers inside the gateway |
+| Network | Both run in the gateway's no-network group, from local files only |
+| Memory | One model at a time. Loads when a text job arrives; unloads before any image or video job, when you switch models, and after 5 idle minutes |
+| Guardrails | Only what each model learned in training; Hermes 3 refuses less than Qwen3. No extra filter |
+| Kept texts | Every result is saved for the hidden album in `texts/` next to the photos and videos (owner-only files). Prompts and results are never logged |
 
 ## Video
 

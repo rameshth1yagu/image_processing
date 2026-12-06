@@ -46,7 +46,31 @@ struct HealthInfo {
     let ok: Bool
     let video: Bool          // video models installed on the PC
     let videoMaxSeconds: Int
-    let text: Bool           // text model installed on the PC
+    let text: Bool           // a text model is installed on the PC
+    let textModels: [TextModel]
+    let textDefault: String?
+}
+
+/// A text model installed on the PC.
+struct TextModel: Identifiable, Hashable {
+    let id: String           // "hermes", "qwen"
+    let name: String
+    /// Shown before the PC has said what it has.
+    static let known = [TextModel(id: "hermes", name: "Hermes 3 (Llama 3.1 8B)"),
+                        TextModel(id: "qwen", name: "Qwen3 4B Instruct")]
+}
+
+/// A text written in the Prompt tab, kept in the hidden album on the PC.
+struct TextItem: Identifiable, Hashable {
+    let id: String
+    let created: Date
+    let topic: String
+    let kind: TextKind
+    let model: String
+    let words: Int
+    let text: String
+
+    var modelName: String { TextModel.known.first { $0.id == model }?.name ?? model }
 }
 
 /// What the Prompt tab writes from a few words.
@@ -159,21 +183,27 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         return HealthInfo(ok: obj["ok"] as? Bool ?? false,
                           video: obj["video"] as? Bool ?? false,
                           videoMaxSeconds: obj["video_max_seconds"] as? Int ?? 20,
-                          text: obj["text"] as? Bool ?? false)
+                          text: obj["text"] as? Bool ?? false,
+                          textModels: (obj["text_models"] as? [[String: Any]] ?? []).compactMap { d in
+                              guard let id = d["id"] as? String else { return nil }
+                              return TextModel(id: id, name: d["name"] as? String ?? id)
+                          },
+                          textDefault: obj["text_default"] as? String)
     }
 
     // MARK: text
 
     /// Writes about `words` words from a few words, with the PC's local text
     /// model. The words and the result exist only on the phone and the PC.
-    func writeText(_ topic: String, kind: TextKind, words: Int,
+    /// The PC also keeps the result in the hidden album.
+    func writeText(_ topic: String, kind: TextKind, words: Int, model: String?,
                    progress: @escaping @MainActor (JobProgress) -> Void) async throws -> String {
         var r = try request("/api/jobs")
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try JSONSerialization.data(withJSONObject: [
-            "kind": "text", "prompt": topic, "mode": kind.rawValue, "words": words,
-        ])
+        var body: [String: Any] = ["kind": "text", "prompt": topic, "mode": kind.rawValue, "words": words]
+        if let model { body["model"] = model }
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, resp) = try await send(r)
         try check(resp, data)
         let status = try await waitForJob(try jobID(from: data), progress: progress)
@@ -181,6 +211,35 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
             throw GatewayError.server("The PC returned no text. Try again.")
         }
         return text
+    }
+
+    /// Texts kept in the hidden album, newest first.
+    func textList(key: String) async throws -> [TextItem] {
+        var r = try request("/api/texts")
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        try checkGallery(resp, data)
+        let obj = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (obj["texts"] as? [[String: Any]] ?? []).compactMap { d in
+            guard let id = d["id"] as? String, let text = d["text"] as? String else { return nil }
+            return TextItem(id: id,
+                            created: Date(timeIntervalSince1970: d["created"] as? Double ?? Double(d["created"] as? Int ?? 0)),
+                            topic: d["topic"] as? String ?? "",
+                            kind: TextKind(rawValue: d["kind"] as? String ?? "") ?? .text,
+                            model: d["model"] as? String ?? "",
+                            words: d["words"] as? Int ?? 0,
+                            text: text)
+        }
+    }
+
+    /// Permanently deletes one kept text from the PC.
+    func deleteText(_ item: TextItem, key: String) async throws {
+        var r = try request("/api/texts/\(Self.safe(item.id))")
+        r.httpMethod = "DELETE"
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        if (resp as? HTTPURLResponse)?.statusCode == 404 { return }  // already gone
+        try checkGallery(resp, data)
     }
 
     func health() async throws -> Bool { try await healthInfo().ok }
