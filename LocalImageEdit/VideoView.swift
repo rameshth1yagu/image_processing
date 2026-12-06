@@ -13,6 +13,8 @@ struct VideoView: View {
     @Binding var incoming: IncomingPhoto?
     /// A video picked in the hidden album to extend.
     @Binding var incomingVideo: IncomingVideo?
+    /// A prompt written in the Prompt tab.
+    @Binding var incomingPrompt: String?
 
     /// The video on screen, and how the PC finds it to extend it.
     struct Current {
@@ -103,6 +105,7 @@ struct VideoView: View {
             .onChange(of: pick) { _, item in Task { await loadPhoto(item) } }
             .onChange(of: incoming) { _, _ in takeIncoming() }
             .onChange(of: incomingVideo) { _, _ in takeIncoming() }
+            .onChange(of: incomingPrompt) { _, _ in takeIncoming() }
             .onAppear(perform: takeIncoming)
             .task { resumePending() }
         }
@@ -173,6 +176,11 @@ struct VideoView: View {
                 // Shown here, ready to extend.
                 showAlbumVideo(v.item, key: v.key, url: v.url)
             }
+        }
+        // Last, so a photo or video handed over at the same time doesn't clear it.
+        if let text = incomingPrompt {
+            incomingPrompt = nil
+            prompt = text
         }
     }
 

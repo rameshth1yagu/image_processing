@@ -8,6 +8,8 @@ struct EditorView: View {
     let onOpenAlbum: () -> Void
     /// A photo picked in the hidden album to edit further.
     @Binding var incoming: IncomingPhoto?
+    /// A prompt written in the Prompt tab.
+    @Binding var incomingPrompt: String?
 
     @EnvironmentObject private var network: NetworkMonitor
     @State private var pick: PhotosPickerItem?
@@ -63,6 +65,7 @@ struct EditorView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: incoming) { _, _ in takeIncoming() }
+            .onChange(of: incomingPrompt) { _, _ in takeIncoming() }
             .onAppear(perform: takeIncoming)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -145,6 +148,10 @@ struct EditorView: View {
 
     /// A photo picked in the hidden album becomes the image to edit.
     private func takeIncoming() {
+        if let text = incomingPrompt {
+            incomingPrompt = nil
+            prompt = text
+        }
         guard let photo = incoming else { return }
         incoming = nil
         source = photo.image

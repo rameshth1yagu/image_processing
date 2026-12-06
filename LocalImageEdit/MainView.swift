@@ -2,9 +2,9 @@ import AVKit
 import SwiftUI
 import UIKit
 
-/// Bottom tabs: Image (edit a photo) and Video (photo to video). Both share one
-/// connection to the paired PC and one hidden album (photos and videos), opened
-/// by tapping either tab's title 5 times.
+/// Bottom tabs: Image (edit a photo), Video (photo to video) and Prompt (a few
+/// words to text). All share one connection to the paired PC and one hidden
+/// album (photos and videos), opened by tapping any tab's title 5 times.
 struct MainView: View {
     let onUnpair: () -> Void
     @State private var client: GatewayClient
@@ -14,6 +14,9 @@ struct MainView: View {
     @State private var photoForEdit: IncomingPhoto?
     @State private var photoForVideo: IncomingPhoto?
     @State private var videoToExtend: IncomingVideo?
+    /// Prompts written in the Prompt tab, on their way to a tab.
+    @State private var promptForEdit: String?
+    @State private var promptForVideo: String?
     /// How many 5-second parts the PC allows (it says so in its health check).
     @State private var maxParts = 10
 
@@ -25,13 +28,25 @@ struct MainView: View {
     var body: some View {
         TabView(selection: $tab) {
             EditorView(client: client, onUnpair: onUnpair, onOpenAlbum: { showAlbum = true },
-                       incoming: $photoForEdit)
+                       incoming: $photoForEdit, incomingPrompt: $promptForEdit)
                 .tabItem { Label("Image", systemImage: "photo") }
                 .tag("image")
             VideoView(client: client, onUnpair: onUnpair, onOpenAlbum: { showAlbum = true },
-                      incoming: $photoForVideo, incomingVideo: $videoToExtend)
+                      incoming: $photoForVideo, incomingVideo: $videoToExtend,
+                      incomingPrompt: $promptForVideo)
                 .tabItem { Label("Video", systemImage: "film") }
                 .tag("video")
+            PromptView(client: client, onUnpair: onUnpair, onOpenAlbum: { showAlbum = true },
+                       onUseForImage: { text in
+                           promptForEdit = text
+                           tab = "image"
+                       },
+                       onUseForVideo: { text in
+                           promptForVideo = text
+                           tab = "video"
+                       })
+                .tabItem { Label("Prompt", systemImage: "text.cursor") }
+                .tag("prompt")
         }
         .sheet(isPresented: $showAlbum) {
             GalleryLockView(client: client) { key, relock in

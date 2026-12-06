@@ -24,7 +24,6 @@ enum Quality: String, CaseIterable, Identifiable {
     case fast, best
     var id: String { rawValue }
     var label: String { self == .fast ? "Fast (~20 s)" : "Best (~4 min)" }
-    /// Rough times for one 5-second video part on the PC.
     /// The PC runs the app's Fast as 480p 4-step and Best as 720p 4-step.
     var videoLabel: String { self == .fast ? "Fast 480p" : "Best 720p" }
 }
@@ -47,6 +46,20 @@ struct HealthInfo {
     let ok: Bool
     let video: Bool          // video models installed on the PC
     let videoMaxSeconds: Int
+    let text: Bool           // text model installed on the PC
+}
+
+/// What the Prompt tab writes from a few words.
+enum TextKind: String, CaseIterable, Identifiable {
+    case text, image, video
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .text: return "Text"
+        case .image: return "Image prompt"
+        case .video: return "Video prompt"
+        }
+    }
 }
 
 /// What a new video job starts from.
@@ -145,7 +158,29 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         let obj = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         return HealthInfo(ok: obj["ok"] as? Bool ?? false,
                           video: obj["video"] as? Bool ?? false,
-                          videoMaxSeconds: obj["video_max_seconds"] as? Int ?? 20)
+                          videoMaxSeconds: obj["video_max_seconds"] as? Int ?? 20,
+                          text: obj["text"] as? Bool ?? false)
+    }
+
+    // MARK: text
+
+    /// Writes about `words` words from a few words, with the PC's local text
+    /// model. The words and the result exist only on the phone and the PC.
+    func writeText(_ topic: String, kind: TextKind, words: Int,
+                   progress: @escaping @MainActor (JobProgress) -> Void) async throws -> String {
+        var r = try request("/api/jobs")
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: [
+            "kind": "text", "prompt": topic, "mode": kind.rawValue, "words": words,
+        ])
+        let (data, resp) = try await send(r)
+        try check(resp, data)
+        let status = try await waitForJob(try jobID(from: data), progress: progress)
+        guard let text = status["text"] as? String, !text.isEmpty else {
+            throw GatewayError.server("The PC returned no text. Try again.")
+        }
+        return text
     }
 
     func health() async throws -> Bool { try await healthInfo().ok }

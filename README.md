@@ -6,6 +6,9 @@ the AI models locally. Two tabs at the bottom:
 - **Image:** edits the photo with Qwen-Image-Edit-2511.
 - **Video:** turns the photo into a 5-second video with Wan 2.2 I2V A14B.
   **Extend +5 s** continues it from the last frame, up to 50 s.
+- **Prompt:** turns a few words into text of the length you pick, with a
+  local text model (Qwen3-4B-Instruct-2507). It can also write a prompt for
+  the Image or Video tab and hand it over.
 
 The app works only over your Wi-Fi. No image, video, prompt or result goes to
 any cloud service.
@@ -100,10 +103,17 @@ A paid developer account removes that limit.
    You can lock the phone or close the app; the PC keeps working and the app
    picks the video up again when you reopen it.
 
+5. **Prompt tab:** type a few words, pick **Text**, **Image prompt** or
+   **Video prompt** and a length (about 30 to 1000 words), and tap **Write**.
+   **Use for image** / **Use for video** puts the result in that tab's prompt
+   box. **Copy** copies it on this phone only (not to your other devices).
+   Nothing is saved: the words and the text exist only on screen and in the
+   PC's memory while it writes.
+
 ### Hidden album
 
-Tap either tab's title 5 times (**Local Edit** or **Local Video**). A password
-box appears; the password is today's date on the PC as `YYYYDDMM`. Both open
+Tap any tab's title 5 times (**Local Edit**, **Local Video** or **Local Prompt**). A password
+box appears; the password is today's date on the PC as `YYYYDDMM`. All open
 the same album: every edited photo and every video stored on the PC, newest
 first, with an **All / Photos / Videos** filter.
 
@@ -117,6 +127,15 @@ look around while zoomed. Videos have a speed button (0.25×, 0.5×, 1×,
 - **Video:** play it, **Extend +5 s** (opens it in the Video tab), save it to
   Photos or delete it.
 - **Select** deletes several photos and videos at once.
+
+## Text
+
+| | |
+|---|---|
+| Model | Qwen3-4B-Instruct-2507, bf16 safetensors (Apache 2.0), about 8 GB |
+| Runs | In the phone gateway process (no-network group, Hugging Face offline mode, local files only), on the GPU when free |
+| Memory | Loads when a text job arrives, unloads before any image or video job and after 5 idle minutes |
+| Privacy | Prompts and results stay in memory; they aren't logged or written to disk |
 
 ## Video
 
