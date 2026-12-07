@@ -87,7 +87,7 @@ struct VideoView: View {
                     .disabled(!canRun)
                     if working {
                         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            Text("\(clock(ctx.date.timeIntervalSince(startedAt))) · you can lock the phone or close the app. The PC keeps working, and the video also appears in the hidden album.")
+                            Text("\(clock(ctx.date.timeIntervalSince(startedAt))) · you can lock the phone or close the app. The PC keeps working.")
                                 .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
@@ -174,7 +174,7 @@ struct VideoView: View {
             incomingVideo = nil
             if working {
                 TempFiles.remove(v.url)   // finish the running job first
-                error = "A video is still being made. Open the album again when it's done to extend another."
+                error = "A video is still being made. Try again when it's done."
             } else {
                 // Shown here, ready to extend.
                 showAlbumVideo(v.item, key: v.key, url: v.url)
@@ -226,7 +226,7 @@ struct VideoView: View {
                 pendingJob = id
                 try await finish(id)
             } catch GatewayError.galleryLocked {
-                self.error = "The hidden album locked again. Open the video from the album again to extend it."
+                self.error = "This video timed out. Open it again to extend it."
             } catch {
                 self.error = error.localizedDescription
             }

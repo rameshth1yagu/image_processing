@@ -160,7 +160,7 @@ struct PromptView: View {
                 result = try await client.writeText(text, kind: kind, words: words, model: model) { p in
                     jobProgress = p
                 }
-                note = "Kept in the hidden album."
+                note = "Saved."
             } catch {
                 self.error = error.localizedDescription
             }

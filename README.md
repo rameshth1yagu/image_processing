@@ -95,7 +95,7 @@ A paid developer account removes that limit.
    code works only once.
 3. **Image tab:** pick a photo, type the edit, and tap **Edit image**. *Fast*
    takes about 20 s, *Best* about 4 min. Hold the image to compare it with
-   the original. **Save prompt to the hidden Prompts list** (ticked by
+   the original. **Save** (ticked by
    default, in the Image and Video tabs) keeps what you typed in the hidden
    album; the same prompt typed again is not stored twice.
 4. **Video tab:** pick a photo, describe the motion, and tap **Make 5-second

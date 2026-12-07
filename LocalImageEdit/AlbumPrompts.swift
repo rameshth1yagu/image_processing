@@ -181,7 +181,7 @@ struct SavePromptBox: View {
     var body: some View {
         Button { on.toggle() } label: {
             Label {
-                Text("Save prompt to the hidden Prompts list")
+                Text("Save")
             } icon: {
                 Image(systemName: on ? "checkmark.square.fill" : "square")
                     .foregroundStyle(on ? Color.accentColor : .secondary)
