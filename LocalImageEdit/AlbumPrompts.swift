@@ -2,9 +2,11 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The hidden album's Prompts list: every text written in the Prompt tab,
-/// newest first. Tap one to expand it into a scrollable box with Copy, Use
-/// for image / video and Delete.
+/// The hidden album's Prompts list: every text written in the Prompt tab, and
+/// every prompt typed in the Image or Video tab with "Save prompt" ticked,
+/// newest first. Tap one to expand it into a scrollable box with Copy,
+/// Generate (the local text model writes a new prompt from this one), Use for
+/// image / video and Delete.
 struct PromptList: View {
     let client: GatewayClient
     let key: String
@@ -13,7 +15,12 @@ struct PromptList: View {
     let onUseForImage: (String) -> Void
     let onUseForVideo: (String) -> Void
 
+    /// The model Generate uses: the one picked in the Prompt tab.
+    @AppStorage("textModel") private var model = "hermes"
     @State private var expanded: String?
+    /// The item Generate is working on (one at a time).
+    @State private var generating: String?
+    @State private var generateStarted = Date()
     @State private var copied: String?
     @State private var toDelete: TextItem?
     @State private var error: String?
@@ -73,6 +80,21 @@ struct PromptList: View {
                 }
                 .frame(maxHeight: 320)
                 .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
+                // A new prompt from this one, written by the PC's local text model.
+                Button { generate(item) } label: {
+                    HStack(spacing: 6) {
+                        if generating == item.id {
+                            ProgressView().tint(.white)
+                            Text("Writing on PC…").bold()
+                        } else {
+                            Image(systemName: "sparkles")
+                            Text("Generate").bold()
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(generating != nil)
                 HStack {
                     Button { copy(item) } label: {
                         Label(copied == item.id ? "Copied" : "Copy",
@@ -95,6 +117,12 @@ struct PromptList: View {
                 .font(.callout)
                 Text("\(item.text.split(whereSeparator: \.isWhitespace).count) words")
                     .font(.caption).foregroundStyle(.secondary)
+                if generating == item.id {
+                    TimelineView(.periodic(from: generateStarted, by: 1)) { ctx in
+                        Text("\(Int(ctx.date.timeIntervalSince(generateStarted))) s · writing a new \(item.kind.label.lowercased()) from this one on your PC. It will appear at the top.")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .padding(12)
@@ -107,6 +135,30 @@ struct PromptList: View {
         copied = item.id
     }
 
+    /// Asks the PC's local text model for a new prompt based on this one. The
+    /// result is kept on the PC like any other and shown at the top, opened.
+    private func generate(_ item: TextItem) {
+        let words = item.isTyped || item.words <= 0 ? (item.kind == .text ? 120 : 80) : item.words
+        generating = item.id
+        generateStarted = Date()
+        error = nil
+        Task {
+            defer { generating = nil }
+            do {
+                _ = try await client.writeText(item.text, kind: item.kind, words: words, model: model) { _ in }
+                let fresh = try await client.textList(key: key)
+                withAnimation {
+                    texts = fresh
+                    expanded = fresh.first?.id
+                }
+            } catch GatewayError.galleryLocked {
+                onLocked()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
     private func delete(_ item: TextItem) async {
         do {
             try await client.deleteText(item, key: key)
@@ -117,5 +169,26 @@ struct PromptList: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// "Save prompt" tick box under the prompt field in the Image and Video tabs.
+/// On by default; the choice is remembered and shared by both tabs.
+struct SavePromptBox: View {
+    static let key = "savePrompt"
+    @Binding var on: Bool
+
+    var body: some View {
+        Button { on.toggle() } label: {
+            Label {
+                Text("Save prompt to the hidden Prompts list")
+            } icon: {
+                Image(systemName: on ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(on ? Color.accentColor : .secondary)
+            }
+            .font(.subheadline)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

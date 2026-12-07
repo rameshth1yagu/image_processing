@@ -32,6 +32,8 @@ struct VideoView: View {
     @State private var pick: PhotosPickerItem?
     @State private var source: UIImage?
     @State private var prompt = ""
+    /// Keep typed prompts in the hidden album's Prompts list (on by default).
+    @AppStorage(SavePromptBox.key) private var savePrompt = true
     @State private var quality: Quality = .fast
     @State private var current: Current?
     @State private var working = false
@@ -69,6 +71,7 @@ struct VideoView: View {
                               text: $prompt, axis: .vertical)
                         .lineLimit(2...5)
                         .textFieldStyle(.roundedBorder)
+                    SavePromptBox(on: $savePrompt)
                     Picker("Quality", selection: $quality) {
                         ForEach(Quality.allCases) { Text($0.videoLabel).tag($0) }
                     }
@@ -218,7 +221,7 @@ struct VideoView: View {
                 bg.end()
             }
             do {
-                let id = try await client.submitVideo(src, prompt: text, quality: quality)
+                let id = try await client.submitVideo(src, prompt: text, quality: quality, savePrompt: savePrompt)
                 bg.end()
                 pendingJob = id
                 try await finish(id)

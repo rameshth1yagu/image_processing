@@ -203,7 +203,7 @@ struct LoopingVideo: View {
 /// Playback speed, shared by every video player in the app and remembered.
 enum Playback {
     static let speedKey = "videoSpeed"
-    static let speeds: [Double] = [0.25, 0.5, 1, 1.5, 2]
+    static let speeds: [Double] = [0.1, 0.25, 0.5, 1, 1.5, 2]
 
     static func label(_ speed: Double) -> String {
         "\(speed.formatted(.number.precision(.fractionLength(0...2))))×"
@@ -219,7 +219,7 @@ enum Playback {
     }
 }
 
-/// Speed menu (0.25× to 2×) and play/pause, drawn over a video.
+/// Speed menu (0.1× to 2×) and play/pause, drawn over a video.
 struct PlaybackButtons: View {
     @Binding var paused: Bool
     @Binding var speed: Double

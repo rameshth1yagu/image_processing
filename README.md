@@ -95,11 +95,13 @@ A paid developer account removes that limit.
    code works only once.
 3. **Image tab:** pick a photo, type the edit, and tap **Edit image**. *Fast*
    takes about 20 s, *Best* about 4 min. Hold the image to compare it with
-   the original.
+   the original. **Save prompt to the hidden Prompts list** (ticked by
+   default, in the Image and Video tabs) keeps what you typed in the hidden
+   album; the same prompt typed again is not stored twice.
 4. **Video tab:** pick a photo, describe the motion, and tap **Make 5-second
    video**. Then type what happens next and tap **Extend +5 s**, up to 50 s.
    Pinch or double-tap the video to zoom; the speed button plays it at
-   0.25× to 2×.
+   0.1× to 2×.
    You can lock the phone or close the app; the PC keeps working and the app
    picks the video up again when you reopen it.
 
@@ -119,17 +121,20 @@ first, with an **All / Photos / Videos** filter.
 
 Tap an item to view it full screen. Swipe left or right for the next or
 previous item. Pinch or double-tap to zoom photos and videos, and drag to
-look around while zoomed. Videos have a speed button (0.25×, 0.5×, 1×,
-1.5×, 2×); the chosen speed is remembered for every video in the app.
+look around while zoomed. Videos have a speed button (0.1×, 0.25×, 0.5×,
+1×, 1.5×, 2×); the chosen speed is remembered for every video in the app.
 
 - **Photo:** **Edit photo** opens it in the Image tab, **Make video** opens it
   in the Video tab. You can also save it to Photos or delete it.
 - **Video:** play it, **Extend +5 s** (opens it in the Video tab), save it to
   Photos or delete it.
 - **Select** deletes several photos and videos at once.
-- **Prompts** lists every text written in the Prompt tab, newest first. Tap
-  one to expand it: the text scrolls, and **Copy**, **Use** (for image or
-  video) and **Delete** are below it.
+- **Prompts** lists every text written in the Prompt tab and every prompt
+  saved from the Image and Video tabs (marked *Typed*), newest first. Tap
+  one to expand it: the text scrolls, and **Generate**, **Copy**, **Use**
+  (for image or video) and **Delete** are below it. **Generate** has the
+  local text model (the one picked in the Prompt tab) write a new prompt of
+  the same kind from this one; the new one appears at the top, opened.
 
 ## Text
 
@@ -140,7 +145,7 @@ look around while zoomed. Videos have a speed button (0.25×, 0.5×, 1×,
 | Network | Both run in the gateway's no-network group, from local files only |
 | Memory | One model at a time. Loads when a text job arrives; unloads before any image or video job, when you switch models, and after 5 idle minutes |
 | Guardrails | Only what each model learned in training; Hermes 3 refuses less than Qwen3. No extra filter |
-| Kept texts | Every result is saved for the hidden album in `texts/` next to the photos and videos (owner-only files). Prompts and results are never logged |
+| Kept texts | Every result, and every typed prompt with Save prompt ticked, is saved for the hidden album in `texts/` next to the photos and videos (owner-only files). Prompts and results are never logged |
 
 ## Video
 

@@ -70,7 +70,9 @@ struct TextItem: Identifiable, Hashable {
     let words: Int
     let text: String
 
-    var modelName: String { TextModel.known.first { $0.id == model }?.name ?? model }
+    /// Typed in the Image or Video tab (not written by a model).
+    var isTyped: Bool { model == "typed" }
+    var modelName: String { isTyped ? "Typed" : TextModel.known.first { $0.id == model }?.name ?? model }
 }
 
 /// What the Prompt tab writes from a few words.
@@ -244,10 +246,11 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     func health() async throws -> Bool { try await healthInfo().ok }
 
-    func edit(image: Data, refs: [Data], prompt: String, quality: Quality,
+    /// `savePrompt`: the PC also keeps the typed prompt in the hidden album's Prompts list.
+    func edit(image: Data, refs: [Data], prompt: String, quality: Quality, savePrompt: Bool = false,
               progress: @escaping @MainActor (JobProgress) -> Void) async throws -> EditResult {
         await progress(.uploading)
-        let jobID = try await submit(image: image, refs: refs, prompt: prompt, quality: quality)
+        let jobID = try await submit(image: image, refs: refs, prompt: prompt, quality: quality, savePrompt: savePrompt)
         _ = try await waitForJob(jobID, progress: progress)
         await progress(.downloading)
         return try await download(jobID)
@@ -293,8 +296,11 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     /// Starts a video job on the PC and returns its id. The job keeps running
     /// on the PC even if the app is closed.
-    func submitVideo(_ source: VideoSource, prompt: String, quality: Quality) async throws -> String {
-        var body: [String: Any] = ["kind": "video", "prompt": prompt, "quality": quality.rawValue]
+    /// `savePrompt`: the PC also keeps the typed prompt in the hidden album's Prompts list.
+    func submitVideo(_ source: VideoSource, prompt: String, quality: Quality,
+                     savePrompt: Bool = false) async throws -> String {
+        var body: [String: Any] = ["kind": "video", "prompt": prompt, "quality": quality.rawValue,
+                                   "save_prompt": savePrompt]
         var r = try request("/api/jobs")
         switch source {
         case .image(let data): body["image"] = data.base64EncodedString()
@@ -391,15 +397,20 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         return id
     }
 
-    private func submit(image: Data, refs: [Data], prompt: String, quality: Quality) async throws -> String {
-        struct Body: Encodable { let prompt: String; let image: String; let refs: [String]; let quality: String }
+    private func submit(image: Data, refs: [Data], prompt: String, quality: Quality,
+                        savePrompt: Bool) async throws -> String {
+        struct Body: Encodable {
+            let prompt: String; let image: String; let refs: [String]; let quality: String
+            let save_prompt: Bool
+        }
         var r = try request("/api/jobs")
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = try JSONEncoder().encode(Body(prompt: prompt,
                                                    image: image.base64EncodedString(),
                                                    refs: refs.map { $0.base64EncodedString() },
-                                                   quality: quality.rawValue))
+                                                   quality: quality.rawValue,
+                                                   save_prompt: savePrompt))
         let (data, resp) = try await send(r)
         try check(resp, data)
         return try jobID(from: data)

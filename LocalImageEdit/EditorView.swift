@@ -17,6 +17,8 @@ struct EditorView: View {
     @State private var source: UIImage?
     @State private var refs: [UIImage] = []
     @State private var prompt = ""
+    /// Keep typed prompts in the hidden album's Prompts list (on by default).
+    @AppStorage(SavePromptBox.key) private var savePrompt = true
     @State private var quality: Quality = .fast
     @State private var result: EditResult?
     @State private var showOriginal = false
@@ -39,6 +41,7 @@ struct EditorView: View {
                     TextField("Describe the edit, e.g. “remove the person on the left”", text: $prompt, axis: .vertical)
                         .lineLimit(2...5)
                         .textFieldStyle(.roundedBorder)
+                    SavePromptBox(on: $savePrompt)
                     Picker("Quality", selection: $quality) {
                         ForEach(Quality.allCases) { Text($0.label).tag($0) }
                     }
@@ -195,7 +198,8 @@ struct EditorView: View {
                 bg.end()
             }
             do {
-                result = try await client.edit(image: main, refs: refData, prompt: text, quality: quality) { p in
+                result = try await client.edit(image: main, refs: refData, prompt: text, quality: quality,
+                                            savePrompt: savePrompt) { p in
                     jobProgress = p
                 }
             } catch {
