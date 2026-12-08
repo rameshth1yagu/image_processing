@@ -121,6 +121,7 @@ struct AlbumView: View {
     @State private var selecting = false
     @State private var picked: Set<String> = []
     @State private var confirmDelete = false
+    @State private var confirmDeleteAll = false
     @State private var deleting = false
 
     private let columns = [GridItem(.adaptive(minimum: 105), spacing: 4)]
@@ -201,6 +202,17 @@ struct AlbumView: View {
                             Label("Delete \(picked.count)", systemImage: "trash")
                         }
                         .disabled(picked.isEmpty || deleting)
+                    } else if !entries.isEmpty || !texts.isEmpty {
+                        Button(role: .destructive) { confirmDeleteAll = true } label: {
+                            if deleting {
+                                ProgressView()
+                            } else {
+                                Label("Delete All", systemImage: "trash")
+                                    .labelStyle(.titleAndIcon)
+                            }
+                        }
+                        .tint(.red)
+                        .disabled(deleting)
                     }
                 }
             }
@@ -209,6 +221,14 @@ struct AlbumView: View {
                 Button("Delete permanently", role: .destructive) { Task { await deletePicked() } }
             } message: {
                 Text("This can't be undone.")
+            }
+            .confirmationDialog("Delete everything on the PC?",
+                                isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+                Button("Delete all \(entries.count + texts.count) permanently", role: .destructive) {
+                    Task { await deleteAll() }
+                }
+            } message: {
+                Text("Every photo, video and prompt (\(photoCount) photos, \(entries.count - photoCount) videos, \(texts.count) prompts) will be deleted from the PC. This can't be undone.")
             }
             .refreshable { await load() }
             .task { await load() }
@@ -267,6 +287,24 @@ struct AlbumView: View {
             self.error = error.localizedDescription
         }
         loading = false
+    }
+
+    private var photoCount: Int { entries.filter(\.isPhoto).count }
+
+    private func deleteAll() async {
+        deleting = true
+        defer { deleting = false }
+        do {
+            try await client.deleteAll(key: key)
+            entries = []
+            texts = []
+            error = nil
+        } catch GatewayError.galleryLocked {
+            onLocked()
+        } catch {
+            self.error = error.localizedDescription
+            await load()      // show what's left
+        }
     }
 
     private func deletePicked() async {

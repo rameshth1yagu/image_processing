@@ -15,14 +15,14 @@ struct PromptView: View {
     let onUseForImage: (String) -> Void
     let onUseForVideo: (String) -> Void
 
-    private static let lengths = [30, 50, 80, 120, 200, 300, 500, 800, 1000]
+    static let lengths = [30, 50, 80, 120, 200, 300, 500, 800, 1000]
 
     @EnvironmentObject private var network: NetworkMonitor
     @State private var topic = ""
     @State private var kind: TextKind = .text
     /// The chosen model, remembered. Hermes unless you pick another.
     @AppStorage("textModel") private var model = "hermes"
-    @State private var words = 120
+    @AppStorage("textWords") private var words = 120
     @State private var result: String?
     @State private var working = false
     @State private var startedAt = Date()

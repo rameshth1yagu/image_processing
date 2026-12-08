@@ -19,7 +19,7 @@ struct EditorView: View {
     @State private var prompt = ""
     /// Keep typed prompts in the hidden album's Prompts list (on by default).
     @AppStorage(SavePromptBox.key) private var savePrompt = true
-    @State private var quality: Quality = .fast
+    @AppStorage("imageQuality") private var quality: Quality = .fast
     @State private var result: EditResult?
     @State private var showOriginal = false
     @State private var working = false

@@ -478,6 +478,16 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         return img
     }
 
+    /// Delete All: permanently deletes every photo, video and kept text on the PC.
+    /// The PC refuses while a job is running.
+    func deleteAll(key: String) async throws {
+        var r = try request("/api/all")
+        r.httpMethod = "DELETE"
+        r.setValue(key, forHTTPHeaderField: "X-Gallery-Key")
+        let (data, resp) = try await send(r)
+        try checkGallery(resp, data)
+    }
+
     /// Permanently deletes one edited photo from the PC.
     func deleteGalleryImage(_ item: GalleryItem, key: String) async throws {
         var r = try request("/api/gallery/\(Self.safe(item.name))")

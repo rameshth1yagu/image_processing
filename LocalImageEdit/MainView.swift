@@ -47,6 +47,9 @@ struct MainView: View {
                        })
                 .tabItem { Label("Prompt", systemImage: "text.cursor") }
                 .tag("prompt")
+            SettingsView(client: client, onUnpair: onUnpair)
+                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag("settings")
         }
         .sheet(isPresented: $showAlbum) {
             GalleryLockView(client: client) { key, relock in

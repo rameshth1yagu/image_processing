@@ -111,6 +111,19 @@ A paid developer account removes that limit.
    video** puts the result in that tab's prompt box. **Copy** copies it on
    this phone only (not to your other devices). Every result is kept in the
    hidden album on the PC.
+6. **Settings tab:** the privacy screen (below), default Image and Video
+   quality, playback speed, Save typed prompts, text model and length, and
+   the PC connection (check or unpair). Stored on the phone only.
+
+### Privacy screen (Notes)
+
+When nobody touches or types for 3 seconds (changeable in Settings), when you
+leave the app, and when it opens, a plain **Notes** screen covers the whole
+app, including the album. You can type in it; Return starts a new line, and
+the text stays on the phone. Tap the **Notes** title 5 times: an empty note
+appears. Type today's date on the phone as `MMDDYYYY` (e.g. `12082026`) and the
+app comes back exactly where it was. Anything else typed there does nothing.
+Jobs keep running on the PC and in the app while it is covered.
 
 ### Hidden album
 
@@ -129,6 +142,9 @@ look around while zoomed. Videos have a speed button (0.1×, 0.25×, 0.5×,
 - **Video:** play it, **Extend +5 s** (opens it in the Video tab), save it to
   Photos or delete it.
 - **Select** deletes several photos and videos at once.
+- **Delete All** (at the bottom) permanently deletes every photo, video and
+  prompt on the PC, after one confirmation. The photos the phone uploaded
+  for them are deleted too. The PC refuses while a job is still running.
 - **Prompts** lists every text written in the Prompt tab and every prompt
   saved from the Image and Video tabs (marked *Typed*), newest first. Tap
   one to expand it: the text scrolls, and **Generate**, **Copy**, **Use**
@@ -211,3 +227,5 @@ fixed DHCP reservation in your router.
 - `LocalImageEdit/GatewayClient.swift`: HTTPS client with cert pinning; image re-encoding
 - `LocalImageEdit/NetworkMonitor.swift`: Wi-Fi and VPN detection
 - `LocalImageEdit/Pairing.swift`: pairing-link parsing; Keychain storage
+- `LocalImageEdit/PrivacyCover.swift`: the Notes privacy screen (idle, background and launch)
+- `LocalImageEdit/SettingsView.swift`: Settings tab

@@ -22,6 +22,8 @@ struct LocalImageEditApp: App {
                 }
             }
             .environmentObject(network)
+            // The Notes privacy screen over the whole app (see Settings).
+            .onAppear { PrivacyCover.shared.start() }
         }
     }
 }
