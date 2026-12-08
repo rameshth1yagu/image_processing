@@ -43,7 +43,7 @@ final class PrivacyCover: ObservableObject {
     private var lastActivity = Date()
     private var startAttempts = 0
     private var titleTap: TitleTapTarget?
-    private var doubleTap: TitleTapTarget?
+    private var tripleTap: TitleTapTarget?
     /// Where the tab titles are on screen (window coordinates), so tapping them
     /// quickly to open the album doesn't count as a triple tap.
     var titleFrames: [String: CGRect] = [:]
@@ -81,7 +81,7 @@ final class PrivacyCover: ObservableObject {
         recognizer = rec
 
         // Triple tap anywhere (except on a tab title or in a text box) locks at once.
-        let dTarget = TitleTapTarget { [weak self] g in self?.doubleTapped(g) }
+        let dTarget = TitleTapTarget { [weak self] g in self?.tripleTapped(g) }
         let dbl = UITapGestureRecognizer(target: dTarget, action: #selector(TitleTapTarget.fire(_:)))
         dbl.numberOfTapsRequired = 3
         dbl.cancelsTouchesInView = false
@@ -89,7 +89,7 @@ final class PrivacyCover: ObservableObject {
         dbl.delaysTouchesEnded = false
         dbl.delegate = dTarget
         main.addGestureRecognizer(dbl)
-        doubleTap = dTarget
+        tripleTap = dTarget
 
         // Typing (the keyboard is a separate window, so it isn't seen as touches).
         let nc = NotificationCenter.default
@@ -135,7 +135,7 @@ final class PrivacyCover: ObservableObject {
         timer = t
     }
 
-    private func doubleTapped(_ g: UITapGestureRecognizer) {
+    private func tripleTapped(_ g: UITapGestureRecognizer) {
         guard !isShown, let main = mainWindow else { return }
         let p = g.location(in: main)
         if titleFrames.values.contains(where: { $0.insetBy(dx: 0, dy: -8).contains(p) }) { return }
