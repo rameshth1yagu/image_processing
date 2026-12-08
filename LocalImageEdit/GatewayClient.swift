@@ -317,6 +317,16 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         return try jobID(from: data)
     }
 
+    /// Asks the PC to stop a video job (running or waiting). The job then ends
+    /// with the error "Video stopped." within a few seconds.
+    func cancelJob(_ jobID: String) async throws {
+        var r = try request("/api/jobs/\(Self.safe(jobID))/cancel")
+        r.httpMethod = "POST"
+        let (data, resp) = try await send(r)
+        if (resp as? HTTPURLResponse)?.statusCode == 404 { return }   // already gone
+        try check(resp, data)
+    }
+
     /// Waits for a video job, then downloads the MP4 to a temporary file.
     func waitVideo(_ jobID: String, progress: @escaping @MainActor (JobProgress) -> Void) async throws -> VideoResult {
         let status = try await waitForJob(jobID, progress: progress)

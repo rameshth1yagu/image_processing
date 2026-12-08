@@ -101,6 +101,7 @@ struct AlbumView: View {
     let key: String
     let maxParts: Int
     let onLocked: () -> Void
+    let onUnpair: () -> Void
     /// Photo → Image tab, to edit further.
     let onEditPhoto: (UIImage) -> Void
     /// Photo → Video tab, to turn into a video.
@@ -122,6 +123,7 @@ struct AlbumView: View {
     @State private var picked: Set<String> = []
     @State private var confirmDelete = false
     @State private var confirmDeleteAll = false
+    @State private var showSettings = false
     @State private var deleting = false
 
     private let columns = [GridItem(.adaptive(minimum: 105), spacing: 4)]
@@ -193,8 +195,12 @@ struct AlbumView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if !selecting { Button("Done") { dismiss() } }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !selecting {
+                        Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel("Settings")
+                        Button("Done") { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .bottomBar) {
                     if selecting {
@@ -229,6 +235,10 @@ struct AlbumView: View {
                 }
             } message: {
                 Text("Every photo, video and prompt (\(photoCount) photos, \(entries.count - photoCount) videos, \(texts.count) prompts) will be deleted from the PC. This can't be undone.")
+            }
+            .sheet(isPresented: $showSettings) {
+                // Settings live only here.
+                SettingsView(client: client, onUnpair: onUnpair)
             }
             .refreshable { await load() }
             .task { await load() }

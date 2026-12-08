@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// Full-screen viewer for the hidden album. Swipe left or right for the next or
-/// previous item; pinch or double-tap to zoom photos and videos.
+/// previous item; pinch to zoom photos and videos.
 struct AlbumViewer: View {
     let client: GatewayClient
     let key: String
@@ -295,8 +295,8 @@ private struct VideoPage: View {
 
 // MARK: zooming
 
-/// Pinch to zoom (up to 5x), double-tap to zoom in or back out, drag to pan
-/// while zoomed. At normal size it doesn't scroll, so the page swipe works.
+/// Pinch to zoom (up to 5x), drag to pan while zoomed. (Double tap is taken:
+/// it locks the app to the Notes screen.) At normal size it doesn't scroll, so the page swipe works.
 final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     let content: UIView
 
@@ -311,9 +311,6 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         contentInsetAdjustmentBehavior = .never
         backgroundColor = .clear
         addSubview(content)
-        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        addGestureRecognizer(doubleTap)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -327,16 +324,6 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
-
-    @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
-        if zoomScale > 1 {
-            setZoomScale(1, animated: true)
-        } else {
-            let p = g.location(in: content)
-            let w = bounds.width / 2.5, h = bounds.height / 2.5
-            zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
-        }
-    }
 }
 
 struct ZoomableImage: UIViewRepresentable {

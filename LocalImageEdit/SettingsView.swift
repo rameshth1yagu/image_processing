@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings tab: the privacy screen, defaults for the other tabs, and the PC.
+/// Settings (opened from the album's gear button): the privacy screen, defaults for the other tabs, and the PC.
 /// Everything here is stored on this phone only.
 struct SettingsView: View {
     let client: GatewayClient
@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage("textWords") private var textWords = 120
     @State private var refreshStatus = 0
     @State private var confirmUnpair = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -78,6 +79,10 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
             .confirmationDialog("Unpair this PC?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Unpair", role: .destructive, action: onUnpair)
             } message: {

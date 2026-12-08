@@ -43,6 +43,8 @@ struct VideoView: View {
     @State private var note: String?
     @State private var health: HealthInfo?
     @State private var refreshStatus = 0
+    @State private var confirmStop = false
+    @State private var stopping = false
 
     private var maxSeconds: Int { health?.videoMaxSeconds ?? 20 }
     private var maxParts: Int { max(1, maxSeconds / 5) }
@@ -90,13 +92,30 @@ struct VideoView: View {
                             Text("\(clock(ctx.date.timeIntervalSince(startedAt))) · you can lock the phone or close the app. The PC keeps working.")
                                 .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
+                        if !pendingJob.isEmpty {
+                            Button(role: .destructive) { confirmStop = true } label: {
+                                HStack {
+                                    if stopping { ProgressView() }
+                                    Label(stopping ? "Stopping…" : "Stop", systemImage: "stop.circle")
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(stopping)
+                        }
                     }
                     if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                    if current == nil, !working, let note { Text(note).font(.callout).foregroundStyle(.secondary) }
                     if current != nil && !working { resultActions }
                 }
                 .padding()
             }
             .scrollDismissesKeyboard(.interactively)
+            .confirmationDialog("Stop this video?", isPresented: $confirmStop, titleVisibility: .visible) {
+                Button("Stop", role: .destructive, action: stop)
+            } message: {
+                Text("The PC stops making it and nothing is kept.")
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -230,9 +249,25 @@ struct VideoView: View {
             } catch GatewayError.galleryLocked {
                 self.error = "This video timed out. Open it again to extend it."
             } catch {
+                showFailure(error)
+            }
+            stopping = false
+            refreshStatus += 1
+        }
+    }
+
+    /// Stop button: the PC stops the job; the wait below then ends with "Video stopped."
+    private func stop() {
+        let id = pendingJob
+        guard !id.isEmpty, !stopping else { return }
+        stopping = true
+        Task {
+            do {
+                try await client.cancelJob(id)
+            } catch {
+                stopping = false
                 self.error = error.localizedDescription
             }
-            refreshStatus += 1
         }
     }
 
@@ -261,7 +296,17 @@ struct VideoView: View {
         jobProgress = .reconnecting
         Task {
             defer { working = false }
-            do { try await finish(id) } catch { self.error = error.localizedDescription }
+            do { try await finish(id) } catch { showFailure(error) }
+            stopping = false
+        }
+    }
+
+    private func showFailure(_ error: Error) {
+        if stopping {
+            note = "Stopped."
+            self.error = nil
+        } else {
+            self.error = error.localizedDescription
         }
     }
 

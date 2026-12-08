@@ -43,6 +43,10 @@ final class PrivacyCover: ObservableObject {
     private var lastActivity = Date()
     private var startAttempts = 0
     private var titleTap: TitleTapTarget?
+    private var doubleTap: TitleTapTarget?
+    /// Where the tab titles are on screen (window coordinates), so tapping them
+    /// quickly to open the album doesn't count as a double tap.
+    var titleFrames: [String: CGRect] = [:]
     private var titleTaps: [Date] = []
 
     /// Today's code on this phone: the date as MMDDYYYY.
@@ -75,6 +79,17 @@ final class PrivacyCover: ObservableObject {
         let rec = ActivityRecognizer { [weak self] in self?.activity() }
         main.addGestureRecognizer(rec)
         recognizer = rec
+
+        // Double tap anywhere (except on a tab title or in a text box) locks at once.
+        let dTarget = TitleTapTarget { [weak self] g in self?.doubleTapped(g) }
+        let dbl = UITapGestureRecognizer(target: dTarget, action: #selector(TitleTapTarget.fire(_:)))
+        dbl.numberOfTapsRequired = 2
+        dbl.cancelsTouchesInView = false
+        dbl.delaysTouchesBegan = false
+        dbl.delaysTouchesEnded = false
+        dbl.delegate = dTarget
+        main.addGestureRecognizer(dbl)
+        doubleTap = dTarget
 
         // Typing (the keyboard is a separate window, so it isn't seen as touches).
         let nc = NotificationCenter.default
@@ -118,6 +133,19 @@ final class PrivacyCover: ObservableObject {
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    private func doubleTapped(_ g: UITapGestureRecognizer) {
+        guard !isShown, let main = mainWindow else { return }
+        let p = g.location(in: main)
+        if titleFrames.values.contains(where: { $0.insetBy(dx: 0, dy: -8).contains(p) }) { return }
+        var v = main.hitTest(p, with: nil)
+        while let view = v {
+            if view is UITextField || view is UITextView { return }   // selecting words while typing
+            v = view.superview
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        show()
     }
 
     /// Height of the title row, measured from the top of the safe area.

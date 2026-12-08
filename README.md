@@ -100,8 +100,9 @@ A paid developer account removes that limit.
    album; the same prompt typed again is not stored twice.
 4. **Video tab:** pick a photo, describe the motion, and tap **Make 5-second
    video**. Then type what happens next and tap **Extend +5 s**, up to 50 s.
-   Pinch or double-tap the video to zoom; the speed button plays it at
-   0.1× to 2×.
+   Pinch the video to zoom; the speed button plays it at 0.1× to 2×.
+   **Stop** (under the progress, after a confirmation) makes the PC stop the
+   video it is making; nothing is kept.
    You can lock the phone or close the app; the PC keeps working and the app
    picks the video up again when you reopen it.
 
@@ -111,7 +112,7 @@ A paid developer account removes that limit.
    video** puts the result in that tab's prompt box. **Copy** copies it on
    this phone only (not to your other devices). Every result is kept in the
    hidden album on the PC.
-6. **Settings tab:** the privacy screen (below), the two code words
+6. **Settings** (gear button in the hidden album only): the privacy screen (below), the two code words
    (**Codes**: the Notes word is kept in the phone's Keychain; changing the
    title word needs the current code and is checked and stored, hashed, on
    the PC), default Image and Video
@@ -126,7 +127,9 @@ app, including the album. You can type in it; Return starts a new line, and
 the text stays on the phone. Tap the **Notes** title 5 times in a row: an empty note
 appears. Type today's date on the phone as `MMDDYYYY` followed by the Notes
 word, with no space, and the app comes back exactly where it was. Anything else typed there does nothing.
-Holding a tab's title for 2 seconds locks the app to the Notes screen at once.
+Holding a tab's title for 2 seconds, or double-tapping anywhere (except on a
+title or in a text box), locks the app to the Notes screen at once. So
+double-tap no longer zooms; pinch instead.
 Jobs keep running on the PC and in the app while it is covered.
 
 ### Hidden album
@@ -138,7 +141,7 @@ the same album: every edited photo and every video stored on the PC, newest
 first, with an **All / Photos / Videos** filter.
 
 Tap an item to view it full screen. Swipe left or right for the next or
-previous item. Pinch or double-tap to zoom photos and videos, and drag to
+previous item. Pinch to zoom photos and videos, and drag to
 look around while zoomed. Videos have a speed button (0.1×, 0.25×, 0.5×,
 1×, 1.5×, 2×); the chosen speed is remembered for every video in the app.
 
@@ -233,4 +236,4 @@ fixed DHCP reservation in your router.
 - `LocalImageEdit/NetworkMonitor.swift`: Wi-Fi and VPN detection
 - `LocalImageEdit/Pairing.swift`: pairing-link parsing; Keychain storage
 - `LocalImageEdit/PrivacyCover.swift`: the Notes privacy screen (idle, background and launch)
-- `LocalImageEdit/SettingsView.swift`: Settings tab
+- `LocalImageEdit/SettingsView.swift`: Settings (opened from the album)

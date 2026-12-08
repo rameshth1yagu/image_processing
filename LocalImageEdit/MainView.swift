@@ -47,13 +47,11 @@ struct MainView: View {
                        })
                 .tabItem { Label("Prompt", systemImage: "text.cursor") }
                 .tag("prompt")
-            SettingsView(client: client, onUnpair: onUnpair)
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag("settings")
         }
         .sheet(isPresented: $showAlbum) {
             GalleryLockView(client: client) { key, relock in
                 AlbumView(client: client, key: key, maxParts: maxParts, onLocked: relock,
+                          onUnpair: onUnpair,
                           onEditPhoto: { image in
                               photoForEdit = IncomingPhoto(image: image)
                               tab = "image"
@@ -81,7 +79,10 @@ struct MainView: View {
                           })
             }
         }
-        .task { TempFiles.removeOldVideos() }
+        .task {
+            TempFiles.removeOldVideos()
+            if !["image", "video", "prompt"].contains(tab) { tab = "image" }   // Settings used to be a tab
+        }
         .task(id: showAlbum) {
             if showAlbum, let h = try? await client.healthInfo() {
                 maxParts = max(1, h.videoMaxSeconds / 5)
@@ -134,6 +135,13 @@ struct HiddenTitle: View {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 PrivacyCover.shared.show()      // works even if the idle cover is off
             }
+            .background(GeometryReader { g in
+                let frame = g.frame(in: .global)
+                Color.clear
+                    .onAppear { PrivacyCover.shared.titleFrames[text] = frame }
+                    .onChange(of: frame) { _, f in PrivacyCover.shared.titleFrames[text] = f }
+                    .onDisappear { PrivacyCover.shared.titleFrames[text] = nil }
+            })
     }
 }
 
@@ -178,7 +186,7 @@ struct ConnectionBar: View {
     }
 }
 
-/// Plays a local video file on a muted loop. Pinch or double-tap to zoom;
+/// Plays a local video file on a muted loop. Pinch to zoom;
 /// buttons for playback speed and pause.
 struct LoopingVideo: View {
     let url: URL
