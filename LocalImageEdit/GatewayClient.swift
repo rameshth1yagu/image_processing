@@ -438,6 +438,23 @@ final class GatewayClient: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     enum UnlockResult { case unlocked(key: String), wrongPassword, lockedOut(seconds: Int) }
 
+    /// Changes the word after the date. Needs the current full password,
+    /// checked on the PC (wrong ones count toward its lockout).
+    func changeGalleryWord(password: String, word: String) async throws -> UnlockResult {
+        var r = try request("/api/gallery/word")
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["password": password, "word": word])
+        let (data, resp) = try await send(r)
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if (resp as? HTTPURLResponse)?.statusCode == 403 {
+            let wait = obj["retry_after"] as? Int ?? 0
+            return wait > 0 ? .lockedOut(seconds: wait) : .wrongPassword
+        }
+        try check(resp, data)
+        return .unlocked(key: "")
+    }
+
     /// The password is checked on the PC, never in the app.
     func unlockGallery(password: String) async throws -> UnlockResult {
         var r = try request("/api/gallery/unlock")

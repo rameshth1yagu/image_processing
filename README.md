@@ -111,7 +111,10 @@ A paid developer account removes that limit.
    video** puts the result in that tab's prompt box. **Copy** copies it on
    this phone only (not to your other devices). Every result is kept in the
    hidden album on the PC.
-6. **Settings tab:** the privacy screen (below), default Image and Video
+6. **Settings tab:** the privacy screen (below), the two code words
+   (**Codes**: the Notes word is kept in the phone's Keychain; changing the
+   title word needs the current code and is checked and stored, hashed, on
+   the PC), default Image and Video
    quality, playback speed, Save typed prompts, text model and length, and
    the PC connection (check or unpair). Stored on the phone only.
 
@@ -121,14 +124,15 @@ When nobody touches or types for 3 seconds (changeable in Settings), when you
 leave the app, and when it opens, a plain **Notes** screen covers the whole
 app, including the album. You can type in it; Return starts a new line, and
 the text stays on the phone. Tap the **Notes** title 5 times in a row: an empty note
-appears. Type today's date on the phone as `MMDDYYYY` (e.g. `12082026`) and the
-app comes back exactly where it was. Anything else typed there does nothing.
+appears. Type today's date on the phone as `MMDDYYYY` followed by the Notes
+word, with no space, and the app comes back exactly where it was. Anything else typed there does nothing.
 Jobs keep running on the PC and in the app while it is covered.
 
 ### Hidden album
 
 Tap any tab's title 5 times (**Local Edit**, **Local Video** or **Local Prompt**). A password
-box appears; the password is today's date on the PC as `YYYYDDMM`. All open
+box appears; the password is today's date on the PC as `YYYYDDMM` followed by
+the title word, with no space; tap **Go**. All open
 the same album: every edited photo and every video stored on the PC, newest
 first, with an **All / Photos / Videos** filter.
 

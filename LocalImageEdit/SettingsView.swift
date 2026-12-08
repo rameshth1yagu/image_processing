@@ -37,6 +37,15 @@ struct SettingsView: View {
                     Text("Covers the app when nobody touches or types for this long.")
                 }
 
+                Section {
+                    NavigationLink("Notes word") { NotesWordView() }
+                    NavigationLink("Title word") { TitleWordView(client: client) }
+                } header: {
+                    Text("Codes")
+                } footer: {
+                    Text("Each is typed right after the date.")
+                }
+
                 Section("Image") {
                     Picker("Quality", selection: $imageQuality) {
                         ForEach(Quality.allCases) { Text($0.label).tag($0) }
@@ -73,6 +82,103 @@ struct SettingsView: View {
                 Button("Unpair", role: .destructive, action: onUnpair)
             } message: {
                 Text("You'll need a new pairing code from the PC to connect again.")
+            }
+        }
+    }
+}
+
+/// Changes the word typed after the date on the Notes screen (kept on this phone).
+private struct NotesWordView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var word = ""
+    @State private var again = ""
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("New word", text: $word)
+                SecureField("New word again", text: $again)
+            } footer: {
+                Text("1 to 32 letters or digits. Upper and lower case count.")
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            Section {
+                Button("Save") {
+                    guard NotesWord.isValid(word) else { message = "Use 1 to 32 letters or digits."; return }
+                    guard word == again else { message = "The two words don't match."; return }
+                    NotesWord.set(word)
+                    dismiss()
+                }
+                .disabled(word.isEmpty)
+            }
+            if let message { Text(message).foregroundStyle(.red) }
+        }
+        .navigationTitle("Notes word")
+    }
+}
+
+/// Changes the word typed after the date for the title code. Checked and
+/// stored (hashed) on the PC, so it needs the current full code.
+private struct TitleWordView: View {
+    let client: GatewayClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var current = ""
+    @State private var word = ""
+    @State private var again = ""
+    @State private var message: String?
+    @State private var saving = false
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Current code (date and word)", text: $current)
+            }
+            Section {
+                SecureField("New word", text: $word)
+                SecureField("New word again", text: $again)
+            } footer: {
+                Text("1 to 32 letters or digits. Upper and lower case count.")
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            Section {
+                Button {
+                    save()
+                } label: {
+                    if saving { ProgressView() } else { Text("Save") }
+                }
+                .disabled(saving || current.isEmpty || word.isEmpty)
+            }
+            if let message { Text(message).foregroundStyle(.red) }
+        }
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .navigationTitle("Title word")
+    }
+
+    private func save() {
+        guard NotesWord.isValid(word) else { message = "Use 1 to 32 letters or digits."; return }
+        guard word == again else { message = "The two words don't match."; return }
+        Keyboard.hide()
+        saving = true
+        message = nil
+        Task {
+            defer { saving = false }
+            do {
+                switch try await client.changeGalleryWord(password: current, word: word) {
+                case .unlocked:
+                    dismiss()
+                case .wrongPassword:
+                    current = ""
+                    message = "The current code is wrong."
+                case .lockedOut(let seconds):
+                    current = ""
+                    message = "Too many tries. Wait \(max(1, seconds / 60)) min."
+                }
+            } catch {
+                message = error.localizedDescription
             }
         }
     }

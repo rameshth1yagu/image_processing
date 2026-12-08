@@ -3,7 +3,7 @@ import UIKit
 
 /// Hidden screen: opened by tapping a screen's title 5 times.
 /// Shows only a password box. The PC checks the password (today's date on
-/// the PC, YYYYDDMM) and, if it matches, shows `content`: the hidden album of
+/// the PC, YYYYDDMM, followed by a word set in Settings) and, if it matches, shows `content`: the hidden album of
 /// photos and videos stored on the PC. `relock` returns to the password box.
 struct GalleryLockView<Content: View>: View {
     let client: GatewayClient
@@ -26,8 +26,11 @@ struct GalleryLockView<Content: View>: View {
             VStack {
                 Spacer()
                 SecureField("", text: $password)
-                    .keyboardType(.numberPad)
+                    .keyboardType(.asciiCapable)
                     .textContentType(.oneTimeCode)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
                     .multilineTextAlignment(.center)
                     .font(.title2.monospaced())
                     .padding(12)
@@ -35,9 +38,6 @@ struct GalleryLockView<Content: View>: View {
                     .padding(.horizontal, 48)
                     .focused($focused)
                     .disabled(checking)
-                    .onChange(of: password) { _, new in
-                        if new.count >= 8 { submit() }
-                    }
                     .onSubmit(submit)
                 Spacer()
                 Spacer()
@@ -47,8 +47,8 @@ struct GalleryLockView<Content: View>: View {
     }
 
     private func submit() {
-        let attempt = String(password.prefix(8))
-        guard !checking, attempt.count == 8 else { return }
+        let attempt = String(password.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        guard !checking, attempt.count > 8 else { return }
         checking = true
         Task {
             defer { checking = false }

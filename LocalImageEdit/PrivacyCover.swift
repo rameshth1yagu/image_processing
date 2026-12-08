@@ -26,8 +26,8 @@ enum CoverSettings {
 /// Covers the whole app (sheets and full-screen views too) with a plain Notes
 /// screen when nobody has touched or typed for a few seconds, when the app goes
 /// to the background, and when it opens. Tapping "Notes" 5 times shows an empty
-/// note; typing today's date there as MMDDYYYY brings the app back exactly as
-/// it was. Everything underneath keeps running.
+/// note; typing today's date there as MMDDYYYY followed by the Notes word
+/// (Settings) brings the app back exactly as it was. Everything underneath keeps running.
 @MainActor
 final class PrivacyCover: ObservableObject {
     static let shared = PrivacyCover()
@@ -295,11 +295,50 @@ struct NotesCoverView: View {
             }
         }
         .onChange(of: code) { _, c in
-            if c.trimmingCharacters(in: .whitespacesAndNewlines) == PrivacyCover.todayCode() {
+            if c.trimmingCharacters(in: .whitespacesAndNewlines) == PrivacyCover.todayCode() + NotesWord.current {
                 code = ""
                 focused = false
                 cover.unlock()
             }
         }
+    }
+}
+
+/// The word typed after the date on the Notes screen ("booom" until changed in
+/// Settings). Kept in the Keychain, this device only.
+enum NotesWord {
+    static let defaultWord = "booom"
+    private static let service = "LocalImageEdit.notesWord"
+    private static var cached: String?
+
+    static var current: String {
+        if let cached { return cached }
+        var q = query()
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let word = SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess
+            ? (out as? Data).flatMap { String(data: $0, encoding: .utf8) } : nil
+        cached = word ?? defaultWord
+        return cached!
+    }
+
+    static func isValid(_ word: String) -> Bool {
+        (1...32).contains(word.count) && word.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    static func set(_ word: String) {
+        SecItemDelete(query() as CFDictionary)
+        var q = query()
+        q[kSecValueData as String] = Data(word.utf8)
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(q as CFDictionary, nil)
+        cached = word
+    }
+
+    private static func query() -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: "default"]
     }
 }
