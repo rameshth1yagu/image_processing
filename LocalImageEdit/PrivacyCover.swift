@@ -217,6 +217,7 @@ struct NotesCoverView: View {
     @AppStorage("notesText") private var notes = ""
     @State private var code = ""
     @FocusState private var focused: Bool
+    @State private var fade = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -224,18 +225,15 @@ struct NotesCoverView: View {
                 if cover.mode == .notes { cover.mode = .unlock }
             }
             .padding(.horizontal, 4)
-            Group {
-                if cover.mode == .notes {
-                    TextEditor(text: $notes)
-                } else {
-                    TextEditor(text: $code)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                }
-            }
-            .focused($focused)
-            .font(.body)
-            .scrollContentBackground(.hidden)
+            // One editor whose text switches between the note and the code, so
+            // focus isn't lost to a view being swapped in.
+            TextEditor(text: cover.mode == .notes ? $notes : $code)
+                .focused($focused)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .autocorrectionDisabled(cover.mode == .unlock)
+                .textInputAutocapitalization(cover.mode == .unlock ? .never : .sentences)
+                .opacity(fade ? 0 : 1)
         }
         .padding(.horizontal)
         .padding(.top, 8)
@@ -243,7 +241,17 @@ struct NotesCoverView: View {
         .background(Color(.systemBackground))
         .onChange(of: cover.mode) { _, m in
             code = ""
-            if m == .unlock { focused = true }
+            guard m == .unlock else { return }
+            // Feels like opening a new, empty note: a tap, a quick fade, the keyboard.
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            fade = true
+            focused = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(80))
+                withAnimation(.easeIn(duration: 0.25)) { fade = false }
+                try? await Task.sleep(for: .milliseconds(120))
+                focused = true
+            }
         }
         .onChange(of: code) { _, c in
             if c.trimmingCharacters(in: .whitespacesAndNewlines) == PrivacyCover.todayCode() {

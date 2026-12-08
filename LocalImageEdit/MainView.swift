@@ -106,7 +106,8 @@ struct IncomingPhoto: Equatable {
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 
-/// Large screen title. Tapping it 5 times within 3 seconds calls `onSecret`
+/// Large screen title. Tapping it 5 times in a row (each tap within 1.5 s of
+/// the one before) calls `onSecret`
 /// (opens the hidden album's password box). Nothing hints that it's tappable.
 struct HiddenTitle: View {
     let text: String
@@ -116,10 +117,12 @@ struct HiddenTitle: View {
     var body: some View {
         Text(text)
             .font(.largeTitle.bold())
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)   // the whole row takes taps
             .contentShape(Rectangle())
             .onTapGesture {
                 let now = Date()
-                taps = taps.filter { now.timeIntervalSince($0) < 3 } + [now]
+                if let last = taps.last, now.timeIntervalSince(last) > 1.5 { taps = [] }
+                taps.append(now)
                 if taps.count >= 5 {
                     taps = []
                     onSecret()
