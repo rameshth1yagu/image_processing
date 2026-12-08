@@ -42,6 +42,8 @@ final class PrivacyCover: ObservableObject {
     private var timer: Timer?
     private var lastActivity = Date()
     private var startAttempts = 0
+    private var titleTap: TitleTapTarget?
+    private var titleTaps: [Date] = []
 
     /// Today's code on this phone: the date as MMDDYYYY.
     static func todayCode() -> String {
@@ -96,6 +98,16 @@ final class PrivacyCover: ObservableObject {
         host.view.backgroundColor = .systemBackground
         cover.rootViewController = host
         cover.isHidden = true
+        // Taps on the "Notes" title, seen by UIKit on the window itself so the
+        // text editor and SwiftUI can't swallow them.
+        let target = TitleTapTarget { [weak self] g in self?.tapped(g) }
+        let tap = UITapGestureRecognizer(target: target, action: #selector(TitleTapTarget.fire(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = target
+        cover.addGestureRecognizer(tap)
+        titleTap = target
         window = cover
 
         if CoverSettings.flag(CoverSettings.enabled) && CoverSettings.flag(CoverSettings.onLaunch) {
@@ -108,6 +120,23 @@ final class PrivacyCover: ObservableObject {
         timer = t
     }
 
+    /// Height of the title row, measured from the top of the safe area.
+    static let titleRowHeight: CGFloat = 64
+
+    /// 5 taps in a row on the title (each within 1.5 s of the last) open the code note.
+    private func tapped(_ g: UITapGestureRecognizer) {
+        guard isShown, mode == .notes, let window else { return }
+        let p = g.location(in: window)
+        guard p.y <= window.safeAreaInsets.top + Self.titleRowHeight else { titleTaps = []; return }
+        let now = Date()
+        if let last = titleTaps.last, now.timeIntervalSince(last) > 1.5 { titleTaps = [] }
+        titleTaps.append(now)
+        if titleTaps.count >= 5 {
+            titleTaps = []
+            mode = .unlock
+        }
+    }
+
     func activity() {
         lastActivity = Date()
     }
@@ -116,6 +145,7 @@ final class PrivacyCover: ObservableObject {
         guard !isShown, let window else { return }
         isShown = true
         mode = .notes
+        titleTaps = []
         mainWindow?.endEditing(true)        // close the app's keyboard
         window.isHidden = false
         window.makeKey()
@@ -160,6 +190,16 @@ final class PrivacyCover: ObservableObject {
             || vc is UIDocumentPickerViewController || vc is UIImagePickerController { return true }
         return vc.children.contains { isSystemSheet($0) }
     }
+}
+
+/// Target and delegate for the title tap recognizer (runs alongside everything).
+@MainActor
+final class TitleTapTarget: NSObject, UIGestureRecognizerDelegate {
+    private let handler: (UITapGestureRecognizer) -> Void
+    init(_ handler: @escaping (UITapGestureRecognizer) -> Void) { self.handler = handler }
+    @objc func fire(_ g: UITapGestureRecognizer) { handler(g) }
+    func gestureRecognizer(_ g: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
 /// Watches touches without taking part in them.
@@ -221,10 +261,11 @@ struct NotesCoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HiddenTitle(text: "Notes") {
-                if cover.mode == .notes { cover.mode = .unlock }
-            }
-            .padding(.horizontal, 4)
+            // Taps on this row are counted by PrivacyCover (UIKit), not here.
+            Text("Notes")
+                .font(.largeTitle.bold())
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 4)
             // One editor whose text switches between the note and the code, so
             // focus isn't lost to a view being swapped in.
             TextEditor(text: cover.mode == .notes ? $notes : $code)
