@@ -45,7 +45,7 @@ final class PrivacyCover: ObservableObject {
     private var titleTap: TitleTapTarget?
     private var doubleTap: TitleTapTarget?
     /// Where the tab titles are on screen (window coordinates), so tapping them
-    /// quickly to open the album doesn't count as a double tap.
+    /// quickly to open the album doesn't count as a triple tap.
     var titleFrames: [String: CGRect] = [:]
     private var titleTaps: [Date] = []
 
@@ -80,10 +80,10 @@ final class PrivacyCover: ObservableObject {
         main.addGestureRecognizer(rec)
         recognizer = rec
 
-        // Double tap anywhere (except on a tab title or in a text box) locks at once.
+        // Triple tap anywhere (except on a tab title or in a text box) locks at once.
         let dTarget = TitleTapTarget { [weak self] g in self?.doubleTapped(g) }
         let dbl = UITapGestureRecognizer(target: dTarget, action: #selector(TitleTapTarget.fire(_:)))
-        dbl.numberOfTapsRequired = 2
+        dbl.numberOfTapsRequired = 3
         dbl.cancelsTouchesInView = false
         dbl.delaysTouchesBegan = false
         dbl.delaysTouchesEnded = false
@@ -141,7 +141,7 @@ final class PrivacyCover: ObservableObject {
         if titleFrames.values.contains(where: { $0.insetBy(dx: 0, dy: -8).contains(p) }) { return }
         var v = main.hitTest(p, with: nil)
         while let view = v {
-            if view is UITextField || view is UITextView { return }   // selecting words while typing
+            if view is UITextField || view is UITextView { return }   // selecting text while typing
             v = view.superview
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()

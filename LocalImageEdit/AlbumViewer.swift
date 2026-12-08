@@ -295,8 +295,7 @@ private struct VideoPage: View {
 
 // MARK: zooming
 
-/// Pinch to zoom (up to 5x), drag to pan while zoomed. (Double tap is taken:
-/// it locks the app to the Notes screen.) At normal size it doesn't scroll, so the page swipe works.
+/// Pinch to zoom (up to 5x), drag to pan while zoomed. At normal size it doesn't scroll, so the page swipe works.
 final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     let content: UIView
 
