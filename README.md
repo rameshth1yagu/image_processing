@@ -126,6 +126,7 @@ app, including the album. You can type in it; Return starts a new line, and
 the text stays on the phone. Tap the **Notes** title 5 times in a row: an empty note
 appears. Type today's date on the phone as `MMDDYYYY` followed by the Notes
 word, with no space, and the app comes back exactly where it was. Anything else typed there does nothing.
+Holding a tab's title for 2 seconds locks the app to the Notes screen at once.
 Jobs keep running on the PC and in the app while it is covered.
 
 ### Hidden album

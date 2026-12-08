@@ -108,7 +108,8 @@ struct IncomingPhoto: Equatable {
 
 /// Large screen title. Tapping it 5 times in a row (each tap within 1.5 s of
 /// the one before) calls `onSecret`
-/// (opens the hidden album's password box). Nothing hints that it's tappable.
+/// (opens the hidden album's password box). Holding it for 2 seconds locks the
+/// app to the Notes screen at once. Nothing hints that it does either.
 struct HiddenTitle: View {
     let text: String
     let onSecret: () -> Void
@@ -127,6 +128,11 @@ struct HiddenTitle: View {
                     taps = []
                     onSecret()
                 }
+            }
+            .onLongPressGesture(minimumDuration: 2) {
+                taps = []
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                PrivacyCover.shared.show()      // works even if the idle cover is off
             }
     }
 }
