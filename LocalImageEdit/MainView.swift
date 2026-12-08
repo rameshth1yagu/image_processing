@@ -269,3 +269,11 @@ enum TempFiles {
         if let url { try? FileManager.default.removeItem(at: url) }
     }
 }
+
+/// Closes the keyboard, whichever field has it. It opens again on the next tap
+/// into a text field.
+enum Keyboard {
+    @MainActor static func hide() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}

@@ -149,6 +149,7 @@ struct PromptView: View {
         let words = self.words, kind = self.kind, model = modelToUse
         let text = topic.trimmingCharacters(in: .whitespacesAndNewlines)
         typing = false
+        Keyboard.hide()
         working = true
         error = nil
         note = nil

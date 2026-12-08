@@ -138,6 +138,7 @@ struct PromptList: View {
     /// Asks the PC's local text model for a new prompt based on this one. The
     /// result is kept on the PC like any other and shown at the top, opened.
     private func generate(_ item: TextItem) {
+        Keyboard.hide()
         let words = item.isTyped || item.words <= 0 ? (item.kind == .text ? 120 : 80) : item.words
         generating = item.id
         generateStarted = Date()

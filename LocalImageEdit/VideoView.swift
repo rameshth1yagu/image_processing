@@ -96,6 +96,7 @@ struct VideoView: View {
                 }
                 .padding()
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -195,6 +196,7 @@ struct VideoView: View {
     }
 
     private func run() {
+        Keyboard.hide()
         if let why = network.blockReason { error = why; return }  // re-check right before sending
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let src: VideoSource

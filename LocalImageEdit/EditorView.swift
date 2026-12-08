@@ -66,6 +66,7 @@ struct EditorView: View {
                 }
                 .padding()
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: incoming) { _, _ in takeIncoming() }
             .onChange(of: incomingPrompt) { _, _ in takeIncoming() }
@@ -180,6 +181,7 @@ struct EditorView: View {
     }
 
     private func runEdit() {
+        Keyboard.hide()
         if let why = network.blockReason { error = why; return }  // re-check right before sending
         guard let source, let main = ImagePrep.jpeg(source) else { error = "Couldn't read the image."; return }
         let refData = refs.compactMap { ImagePrep.jpeg($0, maxSide: 1024) }
